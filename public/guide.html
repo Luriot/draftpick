@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>DraftPick — Guide & architecture</title>
+<style>
+  :root {
+    --bg: #070b12;
+    --panel: #0b131e;
+    --line: rgba(151, 177, 207, 0.14);
+    --line-strong: rgba(151, 177, 207, 0.26);
+    --text: #e9eef5;
+    --muted: #93a1b3;
+    --dim: #66758a;
+    --gold: #c8aa6e;
+    --gold-bright: #ead6a4;
+    --gold-soft: rgba(200, 170, 110, 0.11);
+    --blue: #5aa7ff;
+    --red: #ff6b6b;
+    --green: #58d68d;
+    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --display: "Bahnschrift SemiCondensed", "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    --mono: "Cascadia Code", "Cascadia Mono", Consolas, "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 520px at 50% -12%, rgba(46, 82, 133, 0.18), transparent 62%),
+      radial-gradient(700px 480px at 104% 34%, rgba(128, 32, 32, 0.08), transparent 58%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14.5px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--gold-bright); text-decoration-color: rgba(200, 170, 110, 0.4); text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--gold); }
+  h1, h2, h3, p { margin: 0; }
+  h1, h2, h3 { font-family: var(--display); font-weight: 600; }
+  code, pre { font-family: var(--mono); }
+  ::selection { background: rgba(200, 170, 110, 0.3); color: #fff; }
+  .page { max-width: 1000px; margin: 0 auto; padding: 42px 30px 70px; }
+  .top { display: flex; align-items: center; gap: 8px; margin-bottom: 32px; }
+  .mark { width: 18px; height: 18px; border: 1px solid var(--gold); transform: rotate(45deg); position: relative; flex: 0 0 auto; }
+  .mark::after { content: ""; position: absolute; inset: 4px; background: linear-gradient(135deg, var(--gold-bright), #9d7f45); }
+  .brand { font-family: var(--display); font-size: 16px; font-weight: 600; letter-spacing: 0.2em; }
+  .brand span { color: var(--gold); }
+  .badge { margin-left: 8px; font-size: 9px; font-weight: 600; letter-spacing: 0.13em; text-transform: uppercase; color: var(--gold); border: 1px solid rgba(200, 170, 110, 0.3); border-radius: 999px; padding: 3px 8px; }
+  .top nav { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { display: inline-block; border: 1px solid var(--line); border-radius: 8px; padding: 8px 13px; font-size: 12px; font-weight: 600; color: var(--muted); text-decoration: none; background: rgba(255,255,255,0.02); }
+  .btn:hover { color: var(--gold-bright); border-color: rgba(200,170,110,0.4); }
+  .btn.primary { color: #171207; background: linear-gradient(180deg, #e3cd97, #b99a5c); border-color: rgba(255,255,255,0.16); }
+  .hero { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 30px; align-items: center; padding-bottom: 34px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: clamp(42px, 5.8vw, 66px); line-height: 0.97; letter-spacing: -0.01em; }
+  h1 em { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 400; color: var(--gold-bright); letter-spacing: 0; }
+  .lede { margin-top: 18px; color: var(--muted); font-size: 14.5px; max-width: 540px; }
+  .lede b { color: #dbe5ef; font-weight: 600; }
+  .meta { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 18px; }
+  .pill { font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 8px; background: rgba(255,255,255,0.02); }
+  .pill.gold { color: var(--gold-bright); border-color: rgba(200,170,110,0.28); background: var(--gold-soft); }
+  .shot { border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden; background: var(--panel); box-shadow: 0 26px 70px -40px rgba(0,0,0,0.9); }
+  .shot img { display: block; width: 100%; height: auto; }
+  .shot figcaption { padding: 7px 11px; border-top: 1px solid var(--line); font-size: 10px; color: var(--dim); }
+  .toc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 26px; padding: 20px 0 22px; border-bottom: 1px solid var(--line); }
+  .toc a { display: flex; gap: 10px; align-items: baseline; padding: 5px 0; color: var(--muted); text-decoration: none; font-size: 12.5px; border-bottom: 1px solid rgba(151,177,207,0.06); }
+  .toc a:hover { color: var(--gold-bright); }
+  .toc .n { font-family: var(--display); color: var(--gold); font-size: 11px; letter-spacing: 0.08em; }
+  section { padding: 34px 0 36px; border-bottom: 1px solid var(--line); scroll-margin-top: 18px; }
+  h2 { display: flex; align-items: baseline; gap: 12px; font-size: 29px; line-height: 1.1; margin-bottom: 13px; }
+  h2 .num { font-family: var(--display); font-size: 12px; letter-spacing: 0.16em; color: var(--gold); }
+  h3 { font-size: 16px; margin: 22px 0 7px; color: #dce6f0; }
+  h4 { margin: 14px 0 5px; font-family: var(--display); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
+  p { margin: 8px 0; color: #c7d2df; }
+  ul, ol { margin: 8px 0; padding-left: 21px; color: #c7d2df; }
+  li { margin: 4px 0; }
+  li::marker { color: var(--gold); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+  .card { border: 1px solid var(--line); border-radius: 9px; background: rgba(11,19,30,0.72); padding: 12px 14px; }
+  .card h4 { margin-top: 0; }
+  .card p:last-child { margin-bottom: 0; }
+  .callout { margin: 14px 0; padding: 11px 14px; border: 1px solid var(--line); border-left: 2px solid var(--gold); border-radius: 7px; background: rgba(200,170,110,0.05); font-size: 12.5px; color: #c9d4e0; }
+  .callout.warn { border-left-color: var(--red); background: rgba(255,107,107,0.05); }
+  .callout.good { border-left-color: var(--green); background: rgba(88,214,141,0.05); }
+  .callout b { color: var(--text); }
+  pre { margin: 11px 0; padding: 13px 15px; background: #060b12; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; font-size: 12.3px; line-height: 1.55; color: #cfe0ef; }
+  code { font-size: 12.3px; color: var(--gold-bright); background: rgba(200,170,110,0.07); border: 1px solid rgba(200,170,110,0.13); border-radius: 4px; padding: 1px 4px; }
+  pre code { color: inherit; background: none; border: 0; padding: 0; font-size: inherit; }
+  .comment { color: #5f7185; }
+  .k { color: var(--gold-bright); }
+  .s { color: #9ed8b4; }
+  .n2 { color: #f0b45c; }
+  .table-wrap { overflow-x: auto; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.3px; min-width: 500px; }
+  th, td { text-align: left; padding: 8px 11px; border-bottom: 1px solid rgba(151,177,207,0.09); vertical-align: top; }
+  th { font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); font-weight: 600; background: rgba(255,255,255,0.02); }
+  td { color: #c4d0dd; }
+  tr:last-child td { border-bottom: 0; }
+  td code { white-space: nowrap; }
+  .small { font-size: 11px; color: var(--dim); }
+  .flow { display: grid; grid-template-columns: 1fr auto 1fr; gap: 9px; align-items: center; margin: 15px 0; }
+  .flow-box { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 11px 13px; }
+  .flow-box b { display: block; font-family: var(--display); font-size: 12.5px; color: #e6eef7; margin-bottom: 2px; }
+  .flow-box span { display: block; font-size: 10.5px; color: var(--dim); line-height: 1.45; }
+  .arrow { color: var(--gold); font-size: 18px; }
+  .steps { counter-reset: step; list-style: none; padding: 0; margin: 12px 0; }
+  .steps li { counter-increment: step; position: relative; padding: 0 0 12px 34px; margin: 0; }
+  .steps li::before { content: counter(step, decimal-leading-zero); position: absolute; left: 0; top: 1px; font-family: var(--display); font-size: 11px; color: var(--gold); letter-spacing: 0.05em; border: 1px solid rgba(200,170,110,0.28); border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center; background: rgba(200,170,110,0.05); }
+  .steps b { color: #e6eef7; }
+  .score { margin: 14px 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .score-row { display: grid; grid-template-columns: 105px 1fr 40px; gap: 10px; align-items: center; padding: 8px 13px; border-bottom: 1px solid rgba(151,177,207,0.07); font-size: 11.5px; }
+  .score-row:last-child { border-bottom: 0; }
+  .score-row .label { color: var(--muted); }
+  .score-row .bar { height: 4px; background: rgba(255,255,255,0.06); border-radius: 99px; overflow: hidden; }
+  .score-row .bar i { display: block; height: 100%; background: linear-gradient(90deg, rgba(200,170,110,.5), var(--gold)); border-radius: 99px; }
+  .score-row .v { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  .score-row.total { background: rgba(200,170,110,0.06); }
+  .score-row.total .label, .score-row.total .v { color: var(--gold-bright); font-weight: 600; }
+  .mock { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 7px; margin: 14px 0; }
+  .mock-col { border: 1px solid var(--line); border-radius: 7px; background: rgba(11,19,30,0.7); padding: 8px; min-height: 72px; }
+  .mock-col.ally { border-top: 2px solid var(--blue); }
+  .mock-col.center { border-top: 2px solid var(--gold); }
+  .mock-col.enemy { border-top: 2px solid var(--red); }
+  .mock-title { font-size: 7.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
+  .mock-line { height: 5px; border-radius: 99px; background: rgba(151,177,207,0.14); margin: 4px 0; }
+  .mock-line.wide { width: 92%; } .mock-line.short { width: 55%; } .mock-line.gold { background: rgba(200,170,110,0.45); }
+  .footer { padding-top: 26px; display: flex; flex-direction: column; align-items: center; gap: 9px; text-align: center; }
+  .footer .small { max-width: 620px; }
+  @media (max-width: 820px) {
+    .hero { grid-template-columns: 1fr; }
+    .page { padding: 24px 18px 46px; }
+    .top { flex-wrap: wrap; }
+    .top nav { margin-left: 0; width: 100%; }
+    .toc { grid-template-columns: 1fr; }
+    .cols { grid-template-columns: 1fr; }
+    .flow { grid-template-columns: 1fr; }
+    .arrow { transform: rotate(90deg); justify-self: center; }
+    .mock { grid-template-columns: 1fr; }
+    .mock-col.center { order: -1; }
+    h2 { font-size: 24px; }
+  }
+  @media print {
+    body { background: #fff; color: #111; }
+    .page { max-width: none; padding: 0; }
+    .top nav, .toc { display: none; }
+    section { break-inside: avoid; }
+    a { color: #111; }
+  }
+</style>
+</head>
+<body id="top">
+<div class="page">
+
+  <div class="top">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="brand">DRAFT<span>PICK</span></span>
+    <span class="badge">Guide local</span>
+    <nav aria-label="Actions">
+      <a class="btn" href="/">Ouvrir l’assistant</a>
+      <a class="btn" href="/?demo=1">Démo</a>
+    </nav>
+  </div>
+
+  <header class="hero">
+    <div>
+      <h1>Mode d’emploi<br><em>& architecture</em></h1>
+      <p class="lede">
+        Assistant de draft League of Legends exécuté <b>en local</b> : il lit la champ select
+        via l’API du client (LCU, <b>lecture seule</b>), puis classe les meilleurs picks et bans
+        pour ton rôle. Aucune clé Riot, aucun serveur distant, aucun pick automatisé.
+      </p>
+      <div class="meta">
+        <span class="pill gold">Node ≥ 20</span>
+        <span class="pill">Patch 16.23</span>
+        <span class="pill">0 dépendance npm</span>
+        <span class="pill">Read-only LCU</span>
+        <span class="pill">Sans clé Riot</span>
+      </div>
+    </div>
+    <figure class="shot" style="margin:0">
+      <img src="/screenshot.png" alt="Aperçu de l’interface DraftPick en mode démo">
+      <figcaption>Aperçu — simulation complète du mode démo.</figcaption>
+    </figure>
+  </header>
+
+  <nav class="toc" aria-label="Sommaire">
+    <a href="#start"><span class="n">01</span> Démarrage rapide</a>
+    <a href="#usage"><span class="n">02</span> Utilisation en draft</a>
+    <a href="#overview"><span class="n">03</span> Vue d’ensemble</a>
+    <a href="#lcu"><span class="n">04</span> Le pont LCU</a>
+    <a href="#server"><span class="n">05</span> Serveur & état</a>
+    <a href="#engine"><span class="n">06</span> Moteur de score</a>
+    <a href="#data"><span class="n">07</span> Pipeline de données</a>
+    <a href="#front"><span class="n">08</span> Frontend</a>
+    <a href="#choices"><span class="n">09</span> Choix techniques</a>
+    <a href="#limits"><span class="n">10</span> Vérifié & limites</a>
+  </nav>
+
+  <main>
+
+    <section id="start">
+      <h2><span class="num">01</span> Démarrage rapide</h2>
+      <h3>Prérequis</h3>
+      <ul>
+        <li>Windows (testé sur ta machine), <b>Node.js ≥ 20</b> — Node 26 est déjà installé.</li>
+        <li>Le client League of Legends installé.</li>
+        <li>Aucun <code>npm install</code>, aucune clé Riot, aucune base de données, aucun Docker.</li>
+        <li>L’interface s’ouvre dans un onglet du navigateur ; ce n’est pas un overlay par-dessus le client.</li>
+      </ul>
+
+      <h3>Lancer</h3>
+      <pre><code><span class="comment"># dans le dossier du projet</span>
+cd C:\Users\bru68\VSCodeProjects\lol-drafter
+npm start</code></pre>
+      <p>Puis ouvrir <b>http://127.0.0.1:4711</b>. Le terminal doit rester ouvert : c’est le serveur.</p>
+
+      <h3>Options utiles</h3>
+      <pre><code>npm start -- --open      <span class="comment"># ouvre le navigateur</span>
+npm start -- --port 4800 <span class="comment"># change le port</span>
+npm start -- --tier gold <span class="comment"># force le palier de stats (dépannage)</span>
+npm start -- --lockfile "D:\Riot Games\League of Legends\lockfile"</code></pre>
+      <p>Sous Windows, tu peux aussi double-cliquer <code>start.bat</code>.</p>
+
+      <div class="callout">
+        <b>Port déjà utilisé ?</b> Soit le serveur tourne déjà et tu peux ouvrir l’URL,
+        soit tu relances avec <code>--port 4800</code>. Si le client n’est pas détecté,
+        passe le chemin du lockfile explicitement.
+      </div>
+
+      <h3>Ce qui se passe au lancement</h3>
+      <ul>
+        <li><b>League of Legends connecté</b> : le client et son lockfile ont été trouvés.</li>
+        <li><b>Salon / En attente</b> : l’outil attend une champ select, c’est normal.</li>
+        <li><b>Client non détecté</b> : vérifie que le client est ouvert, ou passe <code>--lockfile</code>.</li>
+        <li>Dès que la champ select commence, l’écran se remplit tout seul. Si besoin, recharge l’onglet.</li>
+      </ul>
+
+      <h3>Mode démo</h3>
+      <p>
+        Bouton <b>Démo</b> en haut à droite, ou URL <code>?demo=1</code>. La simulation
+        reproduit une champ select complète : préparation, bans simultanés, 10 picks
+        dans l’ordre standard (B1 R1 R2 B2 B3 R3 R4 B4 B5 R5), puis finalisation.
+      </p>
+      <p>
+        Tu es le mid de l’équipe bleue, pick n°9 : les recommandations évoluent au fil
+        de la draft, avec hovers, verrouillages et timer. La simulation dure environ
+        1 min 15 et affiche sa progression <code>Démo mm:ss</code>. Elle simule un
+        compte <b>Or II</b> et utilise donc les stats du palier Or. Le bouton
+        <b>Rejouer</b> la relance ; <b>Quitter la démo</b> repasse en lecture du client réel.
+      </p>
+
+      <h3>Rafraîchir les stats</h3>
+      <pre><code>npm run build-data
+<span class="comment"># puis redémarrer le serveur</span></code></pre>
+      <p>Le snapshot est livré au patch 16.23. À relancer après un patch.</p>
+
+      <h3>Dépannage express</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Symptôme</th><th>Cause / action</th></tr></thead>
+          <tbody>
+            <tr><td>Client non détecté</td><td>Client fermé, lockfile introuvable, ou mauvais chemin → <code>--lockfile</code>.</td></tr>
+            <tr><td>EADDRINUSE</td><td>Port 4711 occupé → ouvre l’URL existante, ou <code>--port 4800</code>.</td></tr>
+            <tr><td>Stats trop vieilles</td><td><code>npm run build-data</code> puis redémarrage du serveur.</td></tr>
+            <tr><td>Onglet vide / figé</td><td>Recharge la page ; vérifie que le terminal tourne toujours.</td></tr>
+            <tr><td>Images manquantes</td><td>Fallback Data Dragon ; splash indisponible hors ligne.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="usage">
+      <h2><span class="num">02</span> Utilisation pendant la draft</h2>
+
+      <div class="mock" aria-hidden="true">
+        <div class="mock-col ally"><div class="mock-title">Votre équipe</div><div class="mock-line wide"></div><div class="mock-line"></div><div class="mock-line short"></div></div>
+        <div class="mock-col center"><div class="mock-title">Recommandations</div><div class="mock-line gold wide"></div><div class="mock-line"></div><div class="mock-line short"></div></div>
+        <div class="mock-col enemy"><div class="mock-title">Équipe adverse</div><div class="mock-line wide"></div><div class="mock-line"></div><div class="mock-line short"></div></div>
+      </div>
+
+      <h3>Lecture de l’écran</h3>
+      <ul>
+        <li><b>Colonne gauche</b> : ton équipe, rôles, picks verrouillés, hovers, bans, besoins de compo.</li>
+        <li><b>Colonne droite</b> : l’équipe adverse, ses bans, les menaces détectées.</li>
+        <li><b>Centre</b> : phase + timer + « À vous de pick / ban », onglets <b>Picks</b> / <b>Bans</b>,
+          carte du meilleur choix avec efficacité /100, raisons, détail méta / matchup / équipe / maîtrise,
+          puis les autres options cliquables. L’onglet Bans s’ouvre en phase de bans, Picks en phase de picks.</li>
+        <li><b>Pré-sélection</b> : le hover du joueur local est évalué séparément (rang et efficacité).
+          Le bouton <b>Tous (N)</b> ouvre la liste complète des picks du rôle, avec recherche et
+          classement par efficacité.</li>
+        <li><b>Bas des colonnes</b> : profil de compo — AP/AD, frontline, engage/CC, dégâts, utilité.</li>
+      </ul>
+
+      <h3>Workflow concret</h3>
+      <ol class="steps">
+        <li><b>Lance l’outil avant la file.</b> Le serveur attend en arrière-plan.</li>
+        <li><b>Entre en champ select.</b> L’interface se remplit automatiquement.</li>
+        <li><b>Vérifie ton rôle.</b> Les recommandations utilisent ton équipe, l’adversaire et ta maîtrise.</li>
+        <li><b>Compare.</b> Clique une autre carte : score, raisons et détail changent.</li>
+        <li><b>À ton tour de ban</b>, l’onglet Bans s’ouvre s’il existe des cibles ; sinon c’est normal.</li>
+      </ol>
+
+      <h3>Comportements à connaître</h3>
+      <ul>
+        <li><b>Bans vides</b> : un ban n’est proposé que si l’adversaire a encore un rôle sans champion.</li>
+        <li><b>Rôle non assigné</b> (blind pick) : classement par lane principale des champions.</li>
+        <li><b>Hover allié</b> : le champion est exclu des recommandations, comme s’il était pris.</li>
+        <li><b>Maîtrise</b> : tes points de maîtrise du compte comptent, pas seulement la méta.</li>
+        <li><b>Pool</b> : champions possédés ou en rotation gratuite uniquement.</li>
+      </ul>
+    </section>
+
+    <section id="overview">
+      <h2><span class="num">03</span> Vue d’ensemble</h2>
+      <div class="flow">
+        <div class="flow-box"><b>Client LoL</b><span>LCU sur 127.0.0.1:&lt;port&gt;<br>lockfile = port + mot de passe</span></div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div class="flow-box"><b>Serveur Node</b><span>GET read-only, normalisation, moteur, JSON</span></div>
+      </div>
+      <div class="flow">
+        <div class="flow-box"><b>Sources de stats</b><span>Data Dragon · CommunityDragon · Lolalytics</span></div>
+        <div class="arrow" aria-hidden="true">→</div>
+        <div class="flow-box"><b>data/meta.json</b><span>Snapshot read-only chargé en mémoire<br>173 champions · ~20 000 matchups</span></div>
+      </div>
+      <p class="small">Le navigateur interroge <code>/api/state</code> toutes les secondes ; le serveur assemble l’état live et les recommandations. Aucune donnée ne part sur Internet.</p>
+
+      <h3>Les fichiers</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Fichier</th><th>Rôle</th></tr></thead>
+          <tbody>
+            <tr><td><code>server.mjs</code></td><td>Serveur HTTP, pont LCU, état complet (tous les picks du rôle + pré-sélection).</td></tr>
+            <tr><td><code>src/lcu.mjs</code></td><td>Lockfile, auth Basic, GET read-only, rang et version du client.</td></tr>
+            <tr><td><code>src/engine.mjs</code></td><td>Scoring des picks et bans, analyse des compos.</td></tr>
+            <tr><td><code>src/rank.mjs</code></td><td>Rang LCU → palier Lolalytics, parsing et libellés.</td></tr>
+            <tr><td><code>src/version.mjs</code></td><td>Comparaison snapshot / client / dernier patch.</td></tr>
+            <tr><td><code>src/demo.mjs</code></td><td>Simulation complète de champ select (mode démo).</td></tr>
+            <tr><td><code>public/</code></td><td>HTML/CSS/JS natifs, sans framework ni build.</td></tr>
+            <tr><td><code>data/meta.json</code></td><td>Snapshot des stats, généré par le script.</td></tr>
+            <tr><td><code>scripts/build-data.mjs</code></td><td>Pipeline de collecte et d’agrégation.</td></tr>
+            <tr><td><code>test/engine.test.mjs</code></td><td>Tests unitaires du moteur.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="lcu">
+      <h2><span class="num">04</span> Le pont LCU</h2>
+      <p>Le client expose une API HTTP locale non officielle, le <b>LCU</b>. Le fichier <code>lockfile</code>, dans le dossier d’installation, contient le port et le mot de passe :</p>
+      <pre><code>LeagueClient:25416:33616:&lt;password&gt;:https</code></pre>
+      <p>Le serveur :</p>
+      <ol>
+        <li>cherche le lockfile via <code>--lockfile</code>, <code>LEAGUE_LOCKFILE</code>, les emplacements usuels, puis le processus <code>LeagueClientUx.exe</code> via PowerShell ;</li>
+        <li>appelle <code>https://127.0.0.1:&lt;port&gt;</code> avec <code>Authorization: Basic base64("riot:&lt;password&gt;")</code> ;</li>
+        <li>accepte le certificat auto-signé local ;</li>
+        <li>ne fait que des <b>GET</b>.</li>
+      </ol>
+
+      <h3>Endpoints utilisés</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Endpoint LCU</th><th>Usage</th></tr></thead>
+          <tbody>
+            <tr><td><code>/lol-summoner/v1/current-summoner</code></td><td>Nom, niveau, icône de profil.</td></tr>
+            <tr><td><code>/lol-champ-select/v1/session</code></td><td>Picks, bans, rôles, timer, actions.</td></tr>
+            <tr><td><code>/lol-champion-mastery/v1/local-player/champion-mastery</code></td><td>Points de maîtrise.</td></tr>
+            <tr><td><code>/lol-champions/v1/owned-champions-minimal</code></td><td>Possessions + rotation.</td></tr>
+            <tr><td><code>/lol-gameflow/v1/gameflow-phase</code></td><td>Salon, recherche, champ select…</td></tr>
+            <tr><td><code>/lol-game-data/assets/v1/champion-icons/&lt;id&gt;.png</code></td><td>Portraits.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ul>
+        <li>Session absente = <code>404</code> → « pas en draft ».</li>
+        <li>Redémarrage du client = mot de passe changé. Sur <code>401/403</code>, le serveur relit le lockfile et retente une fois.</li>
+        <li>Le mot de passe reste en mémoire du processus Node : ni loggé, ni envoyé au navigateur.</li>
+        <li>Le serveur écoute sur <code>127.0.0.1</code> par défaut.</li>
+        <li>Caches : maîtrise 60 s, possessions 5 min, summoner 30 s, icônes en mémoire.</li>
+      </ul>
+
+      <div class="callout warn">
+        <b>Fair-play.</b> Aucune action n’est envoyée au client : pas de pick, pas de ban,
+        pas de lecture mémoire, pas d’injection. L’usage du LCU reste non officiel :
+        garde l’outil en lecture seule et vérifie les règles Riot en vigueur.
+      </div>
+    </section>
+
+    <section id="server">
+      <h2><span class="num">05</span> Serveur & état</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Route</th><th>Rôle</th></tr></thead>
+          <tbody>
+            <tr><td><code>GET /api/state</code></td><td>État complet : draft normalisée + picks + bans + analyse.</td></tr>
+            <tr><td><code>GET /api/icon/:id</code></td><td>Portrait : LCU d’abord, sinon CDN Data Dragon.</td></tr>
+            <tr><td><code>GET /api/profile-icon/:id</code></td><td>Icône de profil, même logique.</td></tr>
+            <tr><td><code>GET /api/splash/:id</code></td><td>Splash art pour la carte du pick.</td></tr>
+            <tr><td><code>GET /</code></td><td>Interface statique.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><code>/api/state</code> fait à chaque appel : lecture de la session LCU → normalisation → pool → moteur → JSON. Le référentiel <code>data/meta.json</code> est chargé une seule fois au démarrage.</p>
+
+      <h3>Normalisation</h3>
+      <pre><code>{
+  <span class="k">"localPlayerCellId"</span>: <span class="n2">2</span>,
+  <span class="k">"myTeam"</span>: [{ <span class="k">"cellId"</span>: <span class="n2">0</span>, <span class="k">"assignedPosition"</span>: <span class="s">"top"</span>, <span class="k">"championId"</span>: <span class="n2">875</span> }],
+  <span class="k">"theirTeam"</span>: [{ <span class="k">"cellId"</span>: <span class="n2">5</span>, <span class="k">"assignedPosition"</span>: <span class="s">"middle"</span>, <span class="k">"championId"</span>: <span class="n2">103</span> }],
+  <span class="k">"actions"</span>: [[{ <span class="k">"actorCellId"</span>: <span class="n2">2</span>, <span class="k">"type"</span>: <span class="s">"pick"</span>, <span class="k">"isInProgress"</span>: <span class="k">true</span> }]],
+  <span class="k">"bans"</span>: { <span class="k">"myTeamBans"</span>: [<span class="n2">157</span>, <span class="n2">238</span>], <span class="k">"theirTeamBans"</span>: [<span class="n2">24</span>] },
+  <span class="k">"timer"</span>: { <span class="k">"phase"</span>: <span class="s">"PICK_PHASE"</span>, <span class="k">"adjustedTimeLeftInPhase"</span>: <span class="n2">27000</span> }
+}</code></pre>
+      <ul>
+        <li><code>utility</code> → <code>support</code>, <code>middle</code> → <code>mid</code>, etc.</li>
+        <li>Aplatissement des actions imbriquées pour trouver l’action en cours du joueur local.</li>
+        <li>Pick / ban, locked / hover / picking, <code>myTurn</code> uniquement en phase ban ou pick.</li>
+        <li>Pool = possédés ou rotation, moins picks, hovers et bans utilisés.</li>
+        <li>Maîtrise exposée en <code>{ championId: { points, level } }</code>.</li>
+      </ul>
+      <p><b>Polling</b> : un <code>fetch</code> par seconde, avec garde-fou anti-requêtes simultanées. Plus simple qu’un WebSocket/SSE à cette échelle, et le coût est négligeable.</p>
+    </section>
+
+    <section id="engine">
+      <h2><span class="num">06</span> Moteur de score</h2>
+      <h3>Filtrage</h3>
+      <ul>
+        <li>Champion possédé ou en rotation (<code>pool</code>) ;</li>
+        <li>ni pické, ni banni, ni hover par un coéquipier ;</li>
+        <li>données crédibles sur ton rôle (<code>pctLane</code>, <code>games</code>), sauf grosse maîtrise.</li>
+      </ul>
+      <h3>Formule</h3>
+      <pre><code>score = 0.38 × méta + 0.30 × matchup + 0.20 × équipe + 0.12 × maîtrise</code></pre>
+      <p>Poids renormalisés quand une information manque (pas de matchup, pas de maîtrise, rôle inconnu).</p>
+      <div class="cols">
+        <div class="card"><h4>Méta</h4><p>Winrate de lane vs moyenne du patch, confiance sur le sample, bonus de tier, présence pick/ban.</p></div>
+        <div class="card"><h4>Matchup</h4><p>Delta de winrate contre l’adversaire direct, confiance <code>sqrt(n/500)</code>, inversion si les données n’existent que dans l’autre sens.</p></div>
+        <div class="card"><h4>Équipe</h4><p>Besoins : magie manquante, frontline, engage, peel, réponse aux assassins, synergies de classe.</p></div>
+        <div class="card"><h4>Maîtrise</h4><p>Échelle logarithmique : 1,5 M n’est pas 10× meilleur que 150 k, mais reste un avantage net.</p></div>
+      </div>
+
+      <h3>Exemple de lecture (Ekko mid, démo Or II)</h3>
+      <p class="small">L’efficacité est un score composite /100 ; le winrate de lane est affiché séparément.</p>
+      <div class="score">
+        <div class="score-row"><span class="label">Méta</span><span class="bar"><i style="width:73%"></i></span><span class="v">73</span></div>
+        <div class="score-row"><span class="label">Matchup</span><span class="bar"><i style="width:49%"></i></span><span class="v">49</span></div>
+        <div class="score-row"><span class="label">Équipe</span><span class="bar"><i style="width:84%"></i></span><span class="v">84</span></div>
+        <div class="score-row"><span class="label">Maîtrise</span><span class="bar"><i style="width:87%"></i></span><span class="v">87</span></div>
+        <div class="score-row total"><span class="label">Total</span><span class="bar"><i style="width:70%"></i></span><span class="v">≈ 70</span></div>
+      </div>
+      <p><code>0.38×73 + 0.30×49 + 0.20×84 + 0.12×87 ≈ 70</code>. Matchup 49 = légèrement défavorable face à Ahri ; Ekko reste premier grâce à la méta Or, au besoin de magie et à la maîtrise.</p>
+
+      <h3>Bans et analyse</h3>
+      <p>Un ban n’est proposé que si l’adversaire a encore un rôle sans champion. Score = counters de ta pré-sélection (matchup direct) + force méta dans les rôles ouverts + counters de tes champions verrouillés. Ton propre pré-pick n’est jamais proposé au ban. Tous les rôles adverses complets → liste vide.</p>
+      <p>Le profil de compo moyenne les champs CommunityDragon <code>damage</code>, <code>durability</code>, <code>crowdControl</code>, <code>utility</code> par équipe. Règles déterministes, pas de machine learning.</p>
+    </section>
+
+    <section id="data">
+      <h2><span class="num">07</span> Pipeline de données</h2>
+      <pre><code>DDragon ───────────────┐
+CommunityDragon ───────┼──▶ cache .cache/ ──▶ data/meta.json (~1,5 Mo)
+Lolalytics ────────────┘     5 lanes × 11 paliers + 334 pages de counters
+
+client (LCU) ──▶ version du client ──▶ comparaison avec data.patch
+                                         └─▶ bouton « Mettre à jour »</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Source</th><th>Usage</th></tr></thead>
+          <tbody>
+            <tr><td>Riot Data Dragon</td><td>Noms, tags, clés d’images.</td></tr>
+            <tr><td>CommunityDragon 16.23</td><td>Classes, type de dégâts, <code>playstyleInfo</code>.</td></tr>
+            <tr><td>Lolalytics par palier</td><td>WR/pick/ban/tier par lane (Fer → Challenger) + matchups Émeraude+.</td></tr>
+            <tr><td>LCU local</td><td>Draft live, rang solo, maîtrise, possessions, portraits.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Le serveur lit ton rang solo via le LCU, puis sélectionne le palier de stats
+      correspondant. Non classé ou rang indisponible → <b>Émeraude+</b>.
+      Les matchups restent basés sur Émeraude+ ; le pied de page l’indique.
+      Si le patch du snapshot ne correspond plus au client (ou au dernier patch
+      Data Dragon quand le client est fermé), une barre propose de lancer
+      <code>build-data</code>, puis recharge le fichier à chaud. Le build prend
+      ~40 s et demande Internet ; l’ancien snapshot reste utilisé pendant ce temps.
+      173 champions, ~20 000 lignes de matchup, ~1,5 Mo. Structure simplifiée :</p>
+      <pre><code>{
+  <span class="k">"patch"</span>: <span class="s">"16.23"</span>,
+  <span class="k">"champions"</span>: [{
+    <span class="k">"id"</span>: <span class="n2">245</span>, <span class="k">"name"</span>: <span class="s">"Ekko"</span>,
+    <span class="k">"lanes"</span>: { <span class="k">"middle"</span>: { <span class="k">"wr"</span>: <span class="n2">53.95</span>, <span class="k">"tierLabel"</span>: <span class="s">"S+"</span>, <span class="k">"pctLane"</span>: <span class="n2">78.0</span>, <span class="k">"games"</span>: <span class="n2">120000</span> } },
+    <span class="k">"lanesByTier"</span>: { <span class="k">"gold"</span>: { <span class="k">"middle"</span>: { <span class="k">"wr"</span>: <span class="n2">52.04</span>, <span class="k">"games"</span>: <span class="n2">149000</span> } }, <span class="k">"emerald"</span>: { … } },
+    <span class="k">"playstyle"</span>: { <span class="k">"damage"</span>: <span class="n2">3</span>, <span class="k">"durability"</span>: <span class="n2">2</span>, <span class="k">"crowdControl"</span>: <span class="n2">2</span> }
+  }],
+  <span class="k">"matchups"</span>: { <span class="k">"245"</span>: { <span class="k">"middle"</span>: { <span class="k">"103"</span>: [<span class="n2">0.41</span>, <span class="n2">11044</span>] } } }
+}</code></pre>
+      <p><code>matchups[monChampion][lane][adversaire] = [delta, games]</code>.</p>
+      <p><b>Pourquoi pas SQL ?</b> Dataset statique, read-only, chargé une fois en mémoire : une vue matérialisée. SQLite/PostgreSQL deviendraient pertinents avec l’historique de parties ou des comptes. <b>Pourquoi un snapshot ?</b> Les sites de stats n’ont pas d’API publique stable ; le snapshot garantit que l’outil fonctionne même si la source change. En cas d’échec de <code>build-data</code>, l’ancien fichier est conservé.</p>
+      <div class="callout">Les endpoints Lolalytics utilisés ne sont pas documentés et peuvent changer. Le script cache les réponses et échoue proprement. Utilisation personnelle, petit volume.</div>
+    </section>
+
+    <section id="front">
+      <h2><span class="num">08</span> Frontend</h2>
+      <ul>
+        <li>HTML/CSS/JS natifs, un seul script, aucun bundler, aucune dépendance.</li>
+        <li>Bandeau de fraîcheur des données : patch client/snapshot, bouton de reconstruction, état de la mise à jour.</li>
+        <li>Sélecteur de rôle en blind pick, persisté et envoyé à <code>/api/state?role=…</code>.</li>
+        <li><code>fetch('/api/state')</code> toutes les secondes, avec garde-fou anti-requêtes simultanées.</li>
+        <li><b>Clé structurelle</b> du JSON sans le timer : les colonnes et recommandations ne sont re-rendues que si picks, bans, scores ou rôles changent. Timer interpolé localement toutes les 200 ms.</li>
+        <li>Onglets et cartes alternatives par délégation d’événements.</li>
+        <li>Mode démo persisté dans <code>localStorage</code> et reflété dans l’URL ; le client envoie le temps écoulé au serveur, qui reconstruit l’état sans stockage.</li>
+        <li>Portraits via <code>/api/icon/:id</code> : LCU d’abord, fallback Data Dragon.</li>
+      </ul>
+    </section>
+
+    <section id="choices">
+      <h2><span class="num">09</span> Choix techniques</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Brique</th><th>Ici</th><th>Quand elle deviendrait pertinente</th></tr></thead>
+          <tbody>
+            <tr><td>Spring Boot</td><td>Un fichier Node + un service pur</td><td>API multi-utilisateurs, auth, base, déploiement</td></tr>
+            <tr><td>Angular</td><td>Une page, un état JSON, templates natifs</td><td>Routage, formulaires, état complexe, équipe front</td></tr>
+            <tr><td>SQL</td><td>Snapshot read-only en mémoire</td><td>Historique de parties, comptes, stats personnelles</td></tr>
+            <tr><td>Docker</td><td>Process Node natif sur le poste</td><td>Service web distant, CI/CD, plusieurs utilisateurs</td></tr>
+            <tr><td>API Riot</td><td>LCU + Data Dragon/CommunityDragon</td><td>Historique personnel, agrégation à grande échelle</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Et l’API Riot ?</h3>
+      <p><b>Pas nécessaire.</b> L’API Riot développeur ne connaît pas l’état d’une champ select : elle sert aux stats a posteriori et demande clé, compte vérifié et quotas. La source locale est la bonne pour le direct. Une clé Riot ne serait utile que plus tard pour l’historique personnel.</p>
+      <h3>Pourquoi pas Docker ?</h3>
+      <p>Le conteneur devrait joindre le LCU du poste Windows (<code>127.0.0.1</code>) et le lockfile ; le networking Docker Desktop et le certificat local compliquent inutilement un outil personnel. Un process Node natif est plus simple. Pour un service distant, Docker redeviendrait naturel.</p>
+    </section>
+
+    <section id="limits">
+      <h2><span class="num">10</span> Vérifié & limites</h2>
+      <div class="callout good"><b>Vérifié :</b> client LCU réel détecté (Lurio#2050, état « Salon »), lockfile, summoner, icônes et endpoints ; simulation complète (préparation, 10 bans, 10 picks, finalisation) ; patch obsolète détecté et rafraîchissement complet testé (snapshot 16.22 → 16.23, rebuild + rechargement à chaud) ; sélecteur de rôle testé sur une démo sans rôle (Auto → Mid → recommandations mid) ; interface testée dans le navigateur ; <code>npm test</code> → 25/25.</div>
+      <div class="callout warn"><b>Non vérifié :</b> une vraie session de champ select et la lecture du rang en direct, car le client était fermé. Les parsings rang/patch, le rafraîchissement, le sélecteur de rôle (via démo blind) et le pipeline draft sont testés ; le blind réel reste à valider en lançant une partie sans rôle assigné.</div>
+      <h3>Limites connues</h3>
+      <ul>
+        <li>Les stats ne se mettent pas à jour toutes seules : le bouton « Mettre à jour » lance le build (~40 s, Internet) ; l’ancien snapshot est conservé en cas d’échec.</li>
+        <li>Winrates/pick/ban/tier selon ton palier solo, mais matchups encore basés sur Émeraude+.</li>
+        <li>Stats Lolalytics globales, sans filtre de région (cible EUW pour l’instant).</li>
+        <li>Rang rafraîchi à l’entrée en champ select, sinon caché 5 min ; <code>--tier</code> permet de forcer un palier.</li>
+        <li>Blind pick : le rôle est manuel via le sélecteur ; sans sélection, classement par lane principale.</li>
+        <li>Pas d’overlay ni d’application Electron : onglet navigateur local.</li>
+        <li>Aucune garantie anti-ban : usage read-only non officiel du LCU.</li>
+      </ul>
+      <h3>Suite possible</h3>
+      <ul>
+        <li>Valider en vraie champ select.</li>
+        <li>Rafraîchir les stats au prochain patch.</li>
+        <li>Ajouter l’historique personnel via une clé Riot, si tu le souhaites.</li>
+        <li>Passer en overlay Electron/Tauri si l’onglet ne suffit pas.</li>
+      </ul>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <a class="btn" href="#top">Retour en haut</a>
+    <p class="small">Guide local, non publié. DraftPick est un projet personnel, non affilié à Riot Games.</p>
+  </footer>
+</div>
+</body>
+</html>

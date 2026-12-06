@@ -1,0 +1,193 @@
+# DraftPick
+
+Assistant de draft **League of Legends** qui tourne en local : il lit la sélection
+de champions depuis le client (API locale LCU, **en lecture seule**) et classe les
+meilleurs picks pour votre rôle à partir de votre équipe, de l'équipe adverse,
+de la méta et de votre maîtrise du compte.
+
+Pas de clé Riot, pas de dépendance npm, pas d'automatisation de pick/ban.
+
+![Aperçu de DraftPick](docs/screenshot.png)
+
+## Lancer
+
+Prérequis : Node.js ≥ 20 et le client League of Legends installé.
+
+```bash
+npm start
+```
+
+Puis ouvrir <http://127.0.0.1:4711>. L'outil attend en arrière-plan qu'une
+champ select démarre, puis se remplit tout seul.
+
+```bash
+npm start -- --open            # ouvre le navigateur
+npm start -- --port 4800       # autre port
+npm start -- --tier gold       # force le palier de stats (dépannage)
+npm start -- --lockfile "D:\\Riot Games\\League of Legends\\lockfile"
+```
+
+Sous Windows, on peut aussi double-cliquer `start.bat`.
+
+## Ce que l'interface affiche
+
+- **Votre équipe / l'équipe adverse** : rôles, picks verrouillés, hovers, bans.
+- **Recommandations** : le top 6 du rôle assigné, avec un score d’efficacité
+  /100 décomposé en **méta**, **matchup de lane**, **besoin de compo** et
+  **maîtrise**. Chaque score est accompagné de raisons lisibles.
+- **Tous les picks** : le bouton `Tous (N)` ouvre la liste complète des champions
+  disponibles pour le rôle, avec leur pourcentage d’efficacité ; recherche et
+  clic pour comparer.
+- **Pré-sélection** : le champion que vous hover dans le client est évalué à part
+  (rang et efficacité), même s’il n’est pas dans le top 6.
+- **Picks comparés** : cliquez une autre option pour la mettre en avant.
+- L’efficacité est un **score composite /100**, pas un winrate. Le winrate de
+  lane reste affiché séparément sous le nom du champion.
+- **Profil des compos** : part de dégâts AP/AD, frontline, engage/CC, dégâts,
+  utilité ; besoins à combler et menaces à anticiper.
+- **Bans** : cibles prioritaires quand l'adversaire a encore des rôles ouverts.
+- **Démo** : une simulation complète de champ select — préparation, bans
+  simultanés, 10 picks dans l’ordre, finalisation — avec de vraies stats et le
+  même moteur. La simulation dure environ 1 min 15, affiche sa progression
+  (`Démo mm:ss`) et propose **Rejouer**. Le joueur local pré-sélectionne Vex,
+  ce qui montre l’évaluation de pré-sélection en direct. La démo simule un
+  compte **Or II** et utilise donc les stats Or. Accessible via `Démo` ou
+  `?demo=1` (aucun draft réel nécessaire).
+- **Fraîcheur des stats** : si le snapshot ne correspond plus au client ou au
+  dernier patch public, une barre l’indique et propose de reconstruire les
+  données en un clic. Le serveur recharge ensuite le fichier sans redémarrage.
+- **Rôle manuel** : en blind pick / sans rôle assigné, un sélecteur apparaît
+  pour choisir la lane à évaluer ; les recommandations et les bans s’y adaptent.
+
+## Données
+
+Le fichier `data/meta.json` est un **snapshot** livré avec le projet : patch
+16.23, 173 champions, stats de lane **par palier** (Fer → Challenger) et
+~20 000 matchups (échantillons ≥ 75 games).
+
+Le serveur lit ton **rang solo/duo** via le LCU et sélectionne le palier
+correspondant pour les winrates/pick/ban/tier. Non classé ou rang indisponible
+→ repli sur **Émeraude+**. Les **deltas de matchup** restent ceux d'Émeraude+
+(volume de données) ; c'est indiqué dans le pied de page.
+
+Si le rang n'est pas détecté alors que tu es classé, force le palier :
+`npm start -- --tier gold` (valeurs : `iron`, `bronze`, `silver`, `gold`,
+`platinum`, `emerald`, `diamond`, `master`, `grandmaster`, `challenger`,
+`emerald_plus`).
+
+Sources, toutes sans clé :
+
+| Source | Usage |
+| --- | --- |
+| Riot Data Dragon | noms, tags, images, icônes de secours |
+| CommunityDragon | classes, type de dégâts, profil de jeu |
+| Lolalytics | tier lists par lane et par palier, matchups Émeraude+ |
+| LCU (client local) | draft, rang solo, maîtrise, possessions, icônes |
+
+Pour rafraîchir le snapshot :
+
+```bash
+npm run build-data          # utilise le cache .cache/
+npm run build-data -- --fresh  # refait aussi les tier lists/counters Lolalytics
+```
+
+Le script refait les requêtes manquantes (cache dans `.cache/`), récupère les
+11 paliers de stats et réécrit `data/meta.json` (~1,5 Mo). Il faut Internet.
+Les sites de stats peuvent changer leur format : le script échoue proprement et
+conserve les anciennes données.
+
+Le bouton **Mettre à jour** de l’interface lance ce script, puis recharge les
+données à chaud. La détection compare le patch du snapshot au patch du client
+(ou au dernier patch Data Dragon si le client est fermé). Pendant la mise à
+jour, l’ancien snapshot reste utilisé ; en cas d’échec, il est conservé.
+
+### Faut-il une API Riot ?
+
+**Non.** L'API Riot développeur ne connaît pas l'état d'une champ select : elle
+sert aux statistiques a posteriori et demande une clé, un compte vérifié et des
+quotas. Pour un assistant de draft en direct, la bonne source est locale : le
+client expose une API HTTP (LCU) sur `127.0.0.1` avec le lockfile. Les images et
+les données de champions viennent de Data Dragon / CommunityDragon, sans clé.
+
+Une clé Riot serait utile plus tard pour :
+
+- analyser votre historique de parties et vos winrates par champion ;
+- construire des recommandations vraiment personnelles hors maîtrise ;
+- remplacer le snapshot Lolalytics par vos propres données agrégées.
+
+Ce n'est pas nécessaire pour la version actuelle.
+
+## Fair-play, vie privée, risque de ban
+
+- **Lecture seule** : uniquement des `GET` sur le LCU. Aucun pick/ban automatisé,
+  aucune lecture mémoire, aucune injection dans le client, aucune action en jeu.
+- Le serveur écoute sur `127.0.0.1` par défaut. Ne le lancez pas sur `0.0.0.0`
+  si vous ne voulez pas exposer l'outil sur votre réseau.
+- Le mot de passe du lockfile ne quitte jamais le processus : il n'est ni loggé,
+  ni envoyé au navigateur.
+- L'usage de l'API locale du client est courant pour les overlays et assistants
+  de draft. Ça reste un usage non officiel : gardez l'outil en lecture seule, ne
+  l'utilisez pas pour automatiser des actions et vérifiez les règles Riot en
+  vigueur. L'outil ne peut pas, par lui-même, pick ou ban à votre place.
+- Les stats Lolalytics sont des données publiques agrégées, récupérées en petit
+  volume et mises en cache.
+
+## Structure
+
+```
+server.mjs             serveur HTTP, pont LCU, assemblage de l'état
+src/lcu.mjs            découverte du lockfile, auth, GET read-only
+src/engine.mjs         scoring des picks/bans et analyse des compos
+src/rank.mjs           rang LCU → palier de stats, libellés, parsing
+src/version.mjs        comparaison de patch client / snapshot
+src/demo.mjs           simulation complète de champ select (mode démo)
+public/                interface (HTML/CSS/JS, zéro framework)
+scripts/build-data.mjs construction du snapshot de stats
+data/meta.json         snapshot stats + champions
+test/                  tests moteur + simulation (node --test)
+```
+
+### Comment le score est calculé
+
+Poids par défaut : méta 38 %, matchup 30 %, compo 20 %, maîtrise 12 %. Les poids
+sont redistribués quand une information manque (pas de matchup, pas de maîtrise).
+Un candidat doit être possédé (ou en rotation gratuite), ne pas être déjà pické,
+banni ou hover par un coéquipier, et avoir un minimum de données sur le rôle
+(sauf si vous avez beaucoup de maîtrise dessus). Le matchup de lane est cherché
+dans les deux sens et la confiance dépend de la taille de l'échantillon.
+
+Les bans ne sont proposés que si l'équipe adverse a encore un rôle sans champion.
+Ils ciblent les counters de ta pré-sélection, ton propre pré-pick n'est jamais
+proposé au ban, et un malus évite de recommander un top pick que tu veux jouer.
+
+## Tests
+
+```bash
+npm test
+```
+
+25 tests couvrent le moteur, les règles de pool/bans, les matchups, la
+simulation de démo, le mapping rang → palier et la détection de patch.
+
+## Limitations connues
+
+- Les winrates/pick/ban/tier suivent ton palier solo, mais les **deltas de
+  matchup** restent basés sur Émeraude+.
+- Les stats Lolalytics sont **globales**, sans filtre de région pour l’instant
+  (cible EUW).
+- Le rafraîchissement du snapshot demande Internet et ~40 s ; il est déclenché
+  par le bouton et conserve l’ancien fichier en cas d’échec.
+- Le rang est rafraîchi à l’entrée en champ select, sinon mis en cache 5 min ;
+  `--tier` permet de forcer un palier.
+- Sans rang détecté (non classé ou endpoint indisponible), les stats utilisées
+  sont celles d'Émeraude+.
+- En blind pick, le rôle reste manuel : sans sélection, le classement se fait
+  par lane principale.
+- L'outil dépend du lockfile : s'il n'est pas trouvé, démarrez le client ou
+  passez `--lockfile`.
+- Pas de version Electron/overlay pour l'instant : l'interface est un onglet web.
+
+---
+
+Projet personnel, non affilié à Riot Games. League of Legends est une marque de
+Riot Games, Inc.

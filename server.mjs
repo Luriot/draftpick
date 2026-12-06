@@ -1,0 +1,635 @@
+#!/usr/bin/env node
+/**
+ * lol-drafter — serveur local.
+ *
+ * - lit la champ select via le LCU (read-only)
+ * - calcule les recommandations avec data/meta.json
+ * - sert l'interface web sur http://127.0.0.1:4711
+ */
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { LcuClient } from './src/lcu.mjs';
+import { createEngine, ROLE_LABELS } from './src/engine.mjs';
+import { buildDemoSession, DEMO_MASTERY, DEMO_RANK, DEMO_SUMMONER } from './src/demo.mjs';
+import { BRACKET_LABELS, bracketForRank, fullRank, shortRank } from './src/rank.mjs';
+import { patchCheck } from './src/version.mjs';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(ROOT, 'public');
+const DATA_FILE = path.join(ROOT, 'data', 'meta.json');
+
+const args = parseArgs(process.argv.slice(2));
+const PORT = Number(args.port || process.env.PORT || 4711);
+const HOST = args.host || '127.0.0.1';
+
+let data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+let byId = new Map(data.champions.map((c) => [c.id, c]));
+const lcu = new LcuClient({ lockfile: args.lockfile });
+const forcedBracket = normalizeBracket(args.tier);
+const tierContexts = new Map();
+const ROLES = new Set(['top', 'jungle', 'middle', 'bottom', 'support']);
+let lastInChampSelect = false;
+let dataRefresh = { status: 'idle', startedAt: null, finishedAt: null, error: null };
+let latestPatch = { at: 0, value: null, pending: null };
+void refreshLatestPatch();
+
+function normalizeBracket(value) {
+  if (!value) return null;
+  const key = String(value).toLowerCase();
+  return data.brackets?.[key] ? key : null;
+}
+
+/** Vue de données pour un palier : mêmes champions/matchups, lanes du palier. */
+function tierContext(bracket) {
+  const key = data.brackets?.[bracket]
+    ? bracket
+    : (data.defaultBracket && data.brackets?.[data.defaultBracket] ? data.defaultBracket : 'emerald_plus');
+  if (tierContexts.has(key)) return tierContexts.get(key);
+  const champions = data.champions.map((champion) => ({
+    ...champion,
+    lanes: champion.lanesByTier?.[key] || champion.lanes,
+  }));
+  const bracketAvg = data.brackets?.[key]?.avgWr ?? data.avgWr;
+  const laneMeta = Object.fromEntries(Object.entries(data.lanes || {}).map(([lane, info]) => [
+    lane,
+    { ...info, avgWr: bracketAvg },
+  ]));
+  const view = { ...data, champions, bracket: key, avgWr: bracketAvg, lanes: laneMeta };
+  const context = {
+    bracket: key,
+    label: BRACKET_LABELS[key] || key,
+    avgWr: bracketAvg,
+    byId: new Map(champions.map((champion) => [champion.id, champion])),
+    engine: createEngine(view),
+    meta: {
+      patch: data.patch,
+      ddragonVersion: data.ddragonVersion,
+      generatedAt: data.generatedAt,
+      source: data.source,
+      champions: data.champions.length,
+      bracket: key,
+      bracketLabel: BRACKET_LABELS[key] || key,
+      avgWr: bracketAvg,
+      matchupBracket: data.matchupBracket || 'emerald_plus',
+      matchupBracketLabel: BRACKET_LABELS[data.matchupBracket || 'emerald_plus'] || 'Émeraude+',
+    },
+  };
+  tierContexts.set(key, context);
+  return context;
+}
+
+function rankPayload(rank, context) {
+  return {
+    ...(rank || {}),
+    short: rank ? shortRank(rank) : 'Non classé',
+    full: rank ? fullRank(rank) : 'Non classé',
+    bracket: context.bracket,
+    bracketLabel: context.label,
+  };
+}
+
+function normalizeRole(value) {
+  const role = String(value || '').toLowerCase();
+  return ROLES.has(role) ? role : null;
+}
+
+async function refreshLatestPatch(force = false) {
+  if (!force && latestPatch.value && Date.now() - latestPatch.at < 6 * 3600_000) {
+    return latestPatch.value;
+  }
+  if (latestPatch.pending) return latestPatch.pending;
+  latestPatch.pending = (async () => {
+    try {
+      const res = await fetch('https://ddragon.leagueoflegends.com/api/versions.json', {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const versions = await res.json();
+      latestPatch = { at: Date.now(), value: versions[0] || null, pending: null };
+    } catch {
+      latestPatch = { at: Date.now(), value: latestPatch.value, pending: null };
+    }
+    return latestPatch.value;
+  })();
+  return latestPatch.pending;
+}
+
+function getPatchCheck(clientVersion) {
+  return patchCheck(data.patch, clientVersion, latestPatch.value);
+}
+
+function reloadData() {
+  const fresh = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  if (!Array.isArray(fresh.champions) || !fresh.champions.length) {
+    throw new Error('meta.json invalide');
+  }
+  data = fresh;
+  byId = new Map(data.champions.map((c) => [c.id, c]));
+  tierContexts.clear();
+}
+
+function startDataRefresh() {
+  if (dataRefresh.status === 'running') return false;
+  dataRefresh = {
+    status: 'running',
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    error: null,
+  };
+  const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'build-data.mjs'), '--fresh'], {
+    cwd: ROOT,
+    windowsHide: true,
+    env: process.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  let settled = false;
+  const collect = (chunk) => { output = (output + String(chunk)).slice(-4000); };
+
+  child.stdout.on('data', collect);
+  child.stderr.on('data', collect);
+  child.on('error', (err) => {
+    if (settled) return;
+    settled = true;
+    dataRefresh = {
+      status: 'failed',
+      startedAt: dataRefresh.startedAt,
+      finishedAt: new Date().toISOString(),
+      error: err.message,
+    };
+  });
+  child.on('exit', (code) => {
+    if (settled) return;
+    settled = true;
+    if (code === 0) {
+      try {
+        reloadData();
+        dataRefresh = {
+          status: 'done',
+          startedAt: dataRefresh.startedAt,
+          finishedAt: new Date().toISOString(),
+          error: null,
+        };
+        void refreshLatestPatch(true);
+      } catch (err) {
+        dataRefresh = { ...dataRefresh, status: 'failed', finishedAt: new Date().toISOString(), error: err.message };
+      }
+    } else {
+      const lastLine = output.trim().split(/\r?\n/).filter(Boolean).pop();
+      dataRefresh = {
+        status: 'failed',
+        startedAt: dataRefresh.startedAt,
+        finishedAt: new Date().toISOString(),
+        error: lastLine || `build-data a échoué (code ${code})`,
+      };
+    }
+  });
+  return true;
+}
+const iconCache = new Map();
+const profileIconCache = new Map();
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
+const ROLE_MAP = {
+  top: 'top', jungle: 'jungle', middle: 'middle', bottom: 'bottom', utility: 'support', support: 'support',
+};
+const PHASE_LABELS = {
+  PLANNING: 'Préparation',
+  BAN_PHASE: 'Phase de bans',
+  PICK_PHASE: 'Phase de picks',
+  FINALIZATION: 'Finalisation',
+  GAME_STARTING: 'Lancement de la partie',
+};
+const GAMEFLOW_LABELS = {
+  None: 'Client inactif',
+  Lobby: 'Salon',
+  Matchmaking: 'Recherche de partie',
+  ReadyCheck: 'Partie trouvée',
+  ChampSelect: 'Sélection des champions',
+  GameStart: 'Démarrage',
+  InProgress: 'Partie en cours',
+  Reconnect: 'Reconnexion',
+  WaitingForStats: 'Fin de partie',
+  PreEndOfGame: 'Fin de partie',
+  EndOfGame: 'Fin de partie',
+};
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const pathname = decodeURIComponent(url.pathname);
+
+    if (pathname === '/api/data/refresh' && req.method === 'POST') {
+      if (!startDataRefresh()) {
+        return sendJson(res, { ok: false, error: 'Mise à jour déjà en cours', refresh: dataRefresh }, 409);
+      }
+      return sendJson(res, { ok: true, refresh: dataRefresh }, 202);
+    }
+
+    if (pathname === '/api/state') {
+      const demo = url.searchParams.get('demo') === '1';
+      const elapsed = Math.max(0, Number(url.searchParams.get('t')) || 0);
+      const roleOverride = normalizeRole(url.searchParams.get('role'));
+      const state = await buildState({ demo, demoElapsedMs: elapsed, roleOverride });
+      return sendJson(res, state, 200);
+    }
+
+    let match = pathname.match(/^\/api\/icon\/(\d+)$/);
+    if (match) return serveLcuImage(res, 'champion', Number(match[1]));
+
+    match = pathname.match(/^\/api\/profile-icon\/(\d+)$/);
+    if (match) return serveLcuImage(res, 'profile', Number(match[1]));
+
+    match = pathname.match(/^\/api\/splash\/(\d+)$/);
+    if (match) {
+      const champion = byId.get(Number(match[1]));
+      if (!champion) return sendText(res, 404, 'Champion inconnu');
+      return redirect(res, `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${encodeURIComponent(champion.imageKey)}_0.jpg`);
+    }
+
+    if (pathname.startsWith('/api/')) return sendJson(res, { ok: false, error: 'Route inconnue' }, 404);
+
+    return serveStatic(res, pathname);
+  } catch (err) {
+    console.error('[http]', err.message);
+    if (!res.headersSent) sendJson(res, { ok: false, error: err.message }, 500);
+    else res.end();
+  }
+});
+
+// ------------------------------------------------------------------ état
+
+async function buildState({ demo, demoElapsedMs = 0, roleOverride = null }) {
+  if (demo) {
+    const simulation = buildDemoSession(demoElapsedMs);
+    const draft = normalizeSession(simulation.session);
+    const bracket = forcedBracket || bracketForRank(DEMO_RANK);
+    const context = tierContext(bracket);
+    return composeDraftState({
+      demo: true,
+      connected: true,
+      summoner: DEMO_SUMMONER,
+      gameflow: 'ChampSelect',
+      draft,
+      mastery: DEMO_MASTERY,
+      owned: null,
+      context,
+      rank: rankPayload(DEMO_RANK, context),
+      roleOverride,
+      patchInfo: getPatchCheck(null),
+      refresh: dataRefresh,
+      demoInfo: simulation.info,
+    });
+  }
+
+  const conn = await lcu.ensureConnection();
+  if (!conn) {
+    lastInChampSelect = false;
+    const context = tierContext(forcedBracket || data.defaultBracket || 'emerald_plus');
+    return {
+      ok: true,
+      demo: false,
+      connected: false,
+      inDraft: false,
+      summoner: null,
+      gameflow: null,
+      rank: rankPayload(null, context),
+      patchCheck: getPatchCheck(null),
+      refresh: dataRefresh,
+      message: "League of Legends n'est pas détecté. Lancez le client puis ouvrez un draft.",
+      hint: lcu.lastError || null,
+      data: context.meta,
+    };
+  }
+
+  const summoner = await lcu.getSummoner();
+  let session = null;
+  let error = null;
+  try {
+    session = await lcu.getChampSelect();
+  } catch (err) {
+    error = err.message;
+    lcu.invalidateConnection();
+  }
+  const enteredChampSelect = Boolean(session) && !lastInChampSelect;
+  lastInChampSelect = Boolean(session);
+
+  const rank = await lcu.getRank(enteredChampSelect);
+  const bracket = forcedBracket || (rank ? bracketForRank(rank) : (data.defaultBracket || 'emerald_plus'));
+  const context = tierContext(bracket);
+  const gameflow = await lcu.getGameflowPhase();
+  const clientVersion = await lcu.getGameVersion();
+  const patchInfo = getPatchCheck(clientVersion);
+
+  if (!session) {
+    return {
+      ok: true,
+      demo: false,
+      connected: !error,
+      inDraft: false,
+      summoner,
+      gameflow: { id: gameflow, label: GAMEFLOW_LABELS[gameflow] || gameflow || '—' },
+      rank: rankPayload(rank, context),
+      patchCheck: patchInfo,
+      refresh: dataRefresh,
+      message: error
+        ? "Connexion au client perdue. Vérifiez que le client est ouvert."
+        : 'En attente d’une sélection des champions…',
+      hint: error,
+      data: context.meta,
+    };
+  }
+
+  const [mastery, owned] = await Promise.all([lcu.getMastery(), lcu.getOwnedChampions()]);
+  const draft = normalizeSession(session);
+  return composeDraftState({
+    demo: false,
+    connected: true,
+    summoner,
+    gameflow: 'ChampSelect',
+    draft,
+    mastery: mastery || {},
+    owned,
+    context,
+    rank: rankPayload(rank, context),
+    roleOverride,
+    patchInfo,
+    refresh: dataRefresh,
+  });
+}
+
+function normalizeSession(session) {
+  const localCellId = session.localPlayerCellId;
+  const flat = (session.actions || []).flat();
+  const active = flat.filter((a) => a.isInProgress);
+  const myActive = active.find((a) => a.actorCellId === localCellId) || null;
+
+  function fighter(raw) {
+    const championId = raw.championId || 0;
+    const pickIntent = raw.championPickIntent || 0;
+    const champion = championId ? byId.get(championId) : null;
+    const picking = active.some((a) => a.actorCellId === raw.cellId && a.type === 'pick');
+    return {
+      cellId: raw.cellId,
+      role: ROLE_MAP[raw.assignedPosition] || null,
+      roleLabel: ROLE_LABELS[ROLE_MAP[raw.assignedPosition]] || '—',
+      championId,
+      pickIntent,
+      championName: champion?.name || null,
+      imageKey: champion?.imageKey || null,
+      isMe: raw.cellId === localCellId,
+      state: championId ? 'locked' : picking ? 'picking' : pickIntent ? 'hover' : 'empty',
+    };
+  }
+
+  const allies = (session.myTeam || []).map(fighter);
+  const enemies = (session.theirTeam || []).map(fighter);
+  const me = allies.find((a) => a.isMe);
+  const timer = session.timer || {};
+  const remaining = Math.max(0, timer.adjustedTimeLeftInPhase ?? 0);
+  const actionable = timer.phase === 'BAN_PHASE' || timer.phase === 'PICK_PHASE';
+
+  return {
+    myRole: me?.role || null,
+    localCellId,
+    allies,
+    enemies,
+    bans: {
+      allies: (session.bans?.myTeamBans || []).filter((id) => id > 0),
+      enemies: (session.bans?.theirTeamBans || []).filter((id) => id > 0),
+    },
+    phase: timer.phase || 'PLANNING',
+    remainingMs: remaining,
+    totalMs: timer.totalTimeInPhase || 0,
+    myActionType: actionable ? myActive?.type || null : null,
+    myTurn: actionable && Boolean(myActive),
+  };
+}
+
+function composeDraftState({ demo, connected, summoner, gameflow, draft, mastery, owned, context, rank, roleOverride = null, patchInfo = null, refresh = null, demoInfo = null }) {
+  const meta = context.meta;
+  const detectedRole = draft.myRole || null;
+  const effectiveRole = detectedRole || roleOverride || null;
+  if (!detectedRole && effectiveRole) {
+    draft = {
+      ...draft,
+      myRole: effectiveRole,
+      allies: draft.allies.map((fighter) => fighter.isMe
+        ? { ...fighter, role: effectiveRole, roleLabel: ROLE_LABELS[effectiveRole] || fighter.roleLabel }
+        : fighter),
+    };
+  }
+  const me = draft.allies.find((f) => f.isMe);
+  const myIntentId = me && !me.championId ? me.pickIntent || 0 : 0;
+
+  const used = new Set();
+  for (const f of [...draft.allies, ...draft.enemies]) {
+    if (f.championId) used.add(f.championId);
+    // Le hover du joueur local doit rester dans le pool pour être évalué.
+    if (f.pickIntent && !(f.isMe && !f.championId)) used.add(f.pickIntent);
+  }
+  for (const id of [...draft.bans.allies, ...draft.bans.enemies]) used.add(id);
+
+  const pool = data.champions
+    .map((c) => c.id)
+    .filter((id) => !used.has(id) && (demo || !owned || owned.has(id)));
+
+  const draftInput = { myRole: draft.myRole, allies: draft.allies, enemies: draft.enemies, bans: draft.bans };
+  const recommendations = context.engine.analyzeDraft({
+    draft: draftInput,
+    mastery: mastery || {},
+    pool,
+    limit: 200,
+  });
+
+  // En solo/duo, les bans sont terminés avant la phase de picks.
+  const banSuggestions = draft.phase === 'BAN_PHASE' ? recommendations.bans : [];
+
+  const myLocked = draft.allies.find((a) => a.isMe && a.championId)?.championId || null;
+
+  return {
+    ok: true,
+    demo,
+    connected,
+    inDraft: true,
+    summoner,
+    rank,
+    gameflow: { id: gameflow, label: GAMEFLOW_LABELS[gameflow] || gameflow },
+    phase: {
+      id: draft.phase,
+      label: PHASE_LABELS[draft.phase] || draft.phase,
+      remainingMs: draft.remainingMs,
+      totalMs: draft.totalMs,
+      myTurn: draft.myTurn,
+      myActionType: draft.myActionType,
+      serverNow: Date.now(),
+    },
+    draft: {
+      myRole: draft.myRole,
+      myRoleLabel: draft.myRole ? ROLE_LABELS[draft.myRole] : '—',
+      detectedRole,
+      roleOverride: detectedRole ? null : (roleOverride || null),
+      myChampionId: myLocked,
+      myIntentId,
+      allies: enrichFighters(draft.allies, context.byId),
+      enemies: enrichFighters(draft.enemies, context.byId),
+      bans: {
+        allies: draft.bans.allies.map((id) => championRef(id)).filter(Boolean),
+        enemies: draft.bans.enemies.map((id) => championRef(id)).filter(Boolean),
+      },
+      ownedCount: owned ? [...owned].filter((id) => byId.has(id)).length : null,
+    },
+    picks: recommendations.picks,
+    banSuggestions,
+    analysis: recommendations.analysis,
+    demoInfo,
+    patchCheck: patchInfo,
+    refresh,
+    data: meta,
+  };
+}
+
+function enrichFighters(list, lookup = byId) {
+  return list.map((f) => {
+    const champion = f.championId ? lookup.get(f.championId) : f.pickIntent ? lookup.get(f.pickIntent) : null;
+    const lane = champion && f.role ? champion.lanes?.[f.role] : null;
+    return {
+      ...f,
+      displayName: champion?.name || null,
+      displayKey: champion?.imageKey || null,
+      displayId: champion?.id || null,
+      damageType: champion?.damageType || null,
+      meta: lane ? { tierLabel: lane.tierLabel, wr: lane.wr, pr: lane.pr, games: lane.games } : null,
+    };
+  });
+}
+
+function championRef(id) {
+  const c = byId.get(Number(id));
+  return c ? { id: c.id, name: c.name, imageKey: c.imageKey } : null;
+}
+
+// ------------------------------------------------------------------ fichiers
+
+function serveStatic(res, pathname) {
+  let rel = pathname === '/' ? '/index.html' : pathname;
+  if (rel.includes('\0')) return sendText(res, 400, 'Requête invalide');
+  const file = path.resolve(PUBLIC, '.' + rel);
+  if (file !== PUBLIC && !file.startsWith(PUBLIC + path.sep)) return sendText(res, 403, 'Interdit');
+
+  fs.stat(file, (err, stat) => {
+    if (err || !stat.isFile()) return sendText(res, 404, 'Fichier introuvable');
+    const ext = path.extname(file).toLowerCase();
+    res.writeHead(200, {
+      'content-type': MIME[ext] || 'application/octet-stream',
+      'cache-control': 'no-cache',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+async function serveLcuImage(res, kind, id) {
+  if (!Number.isInteger(id) || id <= 0) return sendText(res, 400, 'Identifiant invalide');
+  const cache = kind === 'champion' ? iconCache : profileIconCache;
+  const cached = cache.get(id);
+  if (cached) {
+    res.writeHead(200, { 'content-type': cached.type, 'cache-control': 'public, max-age=86400' });
+    return res.end(cached.body);
+  }
+
+  try {
+    if (await lcu.ensureConnection()) {
+      const image = kind === 'champion' ? await lcu.getChampionIcon(id) : await lcu.getProfileIcon(id);
+      if (image) {
+        if (cache.size > 500) cache.clear();
+        cache.set(id, image);
+        res.writeHead(200, { 'content-type': image.type, 'cache-control': 'public, max-age=86400' });
+        return res.end(image.body);
+      }
+    }
+  } catch {
+    // fallback CDN
+  }
+
+  if (kind === 'champion') {
+    const c = byId.get(id);
+    if (!c) return sendText(res, 404, 'Champion inconnu');
+    return redirect(res, `https://ddragon.leagueoflegends.com/cdn/${data.ddragonVersion}/img/champion/${encodeURIComponent(c.imageKey)}.png`);
+  }
+  return redirect(res, `https://ddragon.leagueoflegends.com/cdn/${data.ddragonVersion}/img/profileicon/${id}.png`);
+}
+
+function redirect(res, location) {
+  res.writeHead(302, { location, 'cache-control': 'public, max-age=86400' });
+  res.end();
+}
+
+function sendJson(res, payload, status = 200) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(body);
+}
+
+function sendText(res, status, text) {
+  res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
+  res.end(text);
+}
+
+// ------------------------------------------------------------------ cli
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg.startsWith('--')) continue;
+    const [key, inline] = arg.slice(2).split('=');
+    out[key] = inline ?? argv[i + 1] ?? true;
+    if (inline === undefined && argv[i + 1] && !argv[i + 1].startsWith('--')) i++;
+  }
+  return out;
+}
+
+server.listen(PORT, HOST, async () => {
+  const conn = await lcu.ensureConnection();
+  const summoner = conn ? await lcu.getSummoner() : null;
+  console.log('');
+  console.log('  ◆ lol-drafter');
+  console.log(`  → http://${HOST}:${PORT}`);
+  console.log(`  → données : patch ${data.patch} · ${data.champions.length} champions · ${Object.keys(data.matchups).length} avec matchups`);
+  console.log(`  → client  : ${conn ? `détecté${summoner ? ' — ' + summoner.gameName + (summoner.tagLine ? '#' + summoner.tagLine : '') : ''}` : 'non détecté (le serveur reste actif)'}`);
+  console.log('  → lecture seule : aucun pick/ban automatique.');
+  console.log('');
+
+  if (args.open) {
+    const { execFile } = await import('node:child_process');
+    const url = `http://${HOST}:${PORT}`;
+    const cmd = process.platform === 'win32' ? ['cmd.exe', ['/c', 'start', '', url]] : ['open', [url]];
+    execFile(cmd[0], cmd[1], { windowsHide: true }, () => {});
+  }
+});
+
+process.on('SIGINT', () => {
+  console.log('\n  Arrêt.');
+  server.close(() => process.exit(0));
+});

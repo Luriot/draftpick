@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>DraftPick — assistant de draft League of Legends</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/styles.css?v=47" as="style">
+  <link rel="stylesheet" href="/styles.css?v=47">
+  <script src="/app.js?v=47" defer></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="DraftPick, accueil">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-word">DRAFT<span>PICK</span></span>
+      </a>
+      <div class="top-actions">
+        <span class="data-chip" id="patchChip" title="Patch des données">Patch —</span>
+        <button class="btn ghost" id="demoReplay" type="button" hidden>Rejouer</button>
+        <button class="btn ghost" id="demoToggle" type="button">Démo</button>
+        <div class="account" id="account" hidden>
+          <span class="avatar" id="accountAvatar"></span>
+          <span class="account-text"><b id="accountName">—</b><small id="accountLevel"></small></span>
+        </div>
+      </div>
+    </header>
+
+    <div class="data-notice" id="dataNotice" role="status" aria-live="polite" hidden>
+      <span class="data-notice-dot" id="dataNoticeDot" aria-hidden="true"></span>
+      <span class="data-notice-text" id="dataNoticeText"></span>
+      <button class="data-notice-action" id="dataRefreshBtn" type="button">Mettre à jour</button>
+    </div>
+
+    <main class="main" id="main">
+      <section class="waiting" id="waiting" aria-live="polite">
+        <div class="waiting-inner">
+          <div class="radar" aria-hidden="true">
+            <span class="radar-ring radar-ring-a"></span>
+            <span class="radar-ring radar-ring-b"></span>
+            <span class="radar-sweep"></span>
+            <span class="radar-core">◆</span>
+          </div>
+          <h1>Votre draft,<br><em>sans angle mort.</em></h1>
+          <p class="lede">
+            DraftPick lit votre sélection de champions en local et classe les meilleurs choix
+            selon la méta, votre lane, les deux compos et votre maîtrise. Aucun pick n’est
+            automatisé : vous gardez la main.
+          </p>
+
+          <div class="status-card" id="statusCard">
+            <div class="status-line">
+              <span class="dot" id="connDot"></span>
+              <span id="connText">Recherche du client…</span>
+            </div>
+            <div class="status-meta">
+              <span id="gfText">—</span>
+              <span class="status-sep" aria-hidden="true"></span>
+              <span id="patchText">—</span>
+            </div>
+            <p class="status-hint" id="statusHint" hidden></p>
+          </div>
+
+          <div class="waiting-actions">
+            <button class="btn primary" id="waitDemo" type="button">Explorer une démo</button>
+            <span class="waiting-note">Même moteur, vraies stats, draft simulée.</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="draft" id="draft" hidden>
+        <aside class="team team-ally" id="allyTeam" aria-label="Votre équipe"></aside>
+
+        <section class="center" aria-label="Recommandations">
+          <div class="turnbar" id="turnbar">
+            <div class="turnbar-copy">
+              <div class="turnbar-titleline">
+                <h2 id="turnTitle">Préparez votre pick</h2>
+                <span class="phase-label" id="phaseLabel">Phase de picks</span>
+              </div>
+              <p id="turnHint">Les recommandations se recalculent à chaque nouveau pick.</p>
+              <label class="role-picker" id="rolePicker" hidden>
+                <span>Rôle</span>
+                <select id="roleSelect">
+                  <option value="">Auto</option>
+                  <option value="top">Top</option>
+                  <option value="jungle">Jungle</option>
+                  <option value="middle">Mid</option>
+                  <option value="bottom">Bot</option>
+                  <option value="support">Support</option>
+                </select>
+              </label>
+              <span class="demo-progress" id="demoProgress" hidden></span>
+            </div>
+            <div class="turn-clock">
+              <span class="turn-time" id="timerBig" role="timer" aria-label="Temps restant">--</span>
+              <small>secondes</small>
+            </div>
+          </div>
+
+          <div class="reco">
+            <div class="reco-head">
+              <div>
+                <h2 id="recoTitle">Meilleurs picks</h2>
+              </div>
+              <div class="reco-tools">
+                <button class="head-all" id="allPicksHead" type="button" hidden>Tous les picks</button>
+                <div class="tabs" role="tablist" aria-label="Picks ou bans">
+                  <button class="tab" type="button" role="tab" id="tabPicks" data-tab="picks" aria-selected="true">
+                    Picks <span class="tab-count" id="pickCount">0</span>
+                  </button>
+                  <button class="tab" type="button" role="tab" id="tabBans" data-tab="bans" aria-selected="false">
+                    Bans <span class="tab-count" id="banCount">0</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="reco-body" id="recoBody"></div>
+          </div>
+
+        </section>
+
+        <aside class="team team-enemy" id="enemyTeam" aria-label="Équipe adverse"></aside>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span id="sourceLine">Données —</span>
+      <span class="footer-sep" aria-hidden="true"></span>
+      <a class="footer-link" href="/guide.html">Guide</a>
+      <span class="footer-sep" aria-hidden="true"></span>
+      <span>Lecture seule · aucun pick ou ban automatique · non affilié à Riot Games</span>
+    </footer>
+  </div>
+
+  <div class="picker" id="picker" hidden>
+    <div class="picker-backdrop" data-close-picker></div>
+    <section class="picker-panel" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+      <header class="picker-head">
+        <div>
+          <h2 id="pickerTitle">Tous les picks</h2>
+        </div>
+        <button class="picker-close" id="pickerClose" type="button" aria-label="Fermer la liste">×</button>
+      </header>
+      <div class="picker-search">
+        <input id="pickerSearch" type="search" placeholder="Rechercher un champion…" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="picker-list" id="pickerList" role="list"></div>
+      <footer class="picker-foot" id="pickerFoot"></footer>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <noscript><div class="noscript">DraftPick a besoin de JavaScript pour afficher les recommandations.</div></noscript>
+</body>
+</html>

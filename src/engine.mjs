@@ -1,0 +1,514 @@
+/**
+ * Moteur de recommandation de draft.
+ *
+ * Entrée : data/meta.json (snapshot stats) + un état de draft normalisé.
+ * Sortie : picks classés avec score décomposé, raisons lisibles, analyse des compos,
+ *          et bans conseillés.
+ *
+ * Les scores sont sur 100. Le détail (méta / matchup / équipe / maîtrise) est
+ * volontairement transparent : chaque point affiché doit pouvoir s'expliquer.
+ */
+
+export const ROLE_LABELS = {
+  top: 'TOP',
+  jungle: 'JGL',
+  middle: 'MID',
+  bottom: 'BOT',
+  support: 'SUP',
+};
+
+const TIER_BONUS = {
+  'S+': 6, S: 4.5, 'S-': 3, 'A+': 1.5, A: 0, 'A-': -1.5,
+  'B+': -3, B: -5, C: -8, D: -10,
+};
+
+const WEIGHTS = { meta: 0.38, match: 0.3, team: 0.2, comfort: 0.12 };
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const round1 = (v) => Math.round(v * 10) / 10;
+const pct = (v) => Math.round(v);
+
+export function createEngine(data) {
+  const byId = new Map(data.champions.map((c) => [c.id, c]));
+  const laneMeta = data.lanes || {};
+  const globalAvgWr = data.avgWr || 51.5;
+
+  // ------------------------------------------------------------ helpers
+
+  function champ(id) {
+    return byId.get(Number(id)) || null;
+  }
+
+  /** Avantage de `cid` contre `enemyId` dans `lane` : { d, n } avec d > 0 = favorable. */
+  function matchup(cid, lane, enemyId) {
+    if (!lane) return null;
+    const own = data.matchups?.[cid]?.[lane]?.[enemyId];
+    if (own) return { d: own[0], n: own[1] };
+    const inverse = data.matchups?.[enemyId]?.[lane]?.[cid];
+    if (inverse) return { d: -inverse[0], n: inverse[1] };
+    return null;
+  }
+
+  function laneStats(c, lane) {
+    return c.lanes?.[lane] || null;
+  }
+
+  function roleOf(fighter) {
+    if (fighter.role) return fighter.role;
+    const c = champ(fighter.championId);
+    return c?.mainLane || 'middle';
+  }
+
+  function roleFit(c, role, masteryPoints) {
+    const lane = laneStats(c, role);
+    if (lane) {
+      const played = lane.games >= 500 && lane.pctLane >= 2.5;
+      return { ok: played || masteryPoints >= 100_000, lane };
+    }
+    return { ok: masteryPoints >= 250_000, lane: null };
+  }
+
+  function metaScore(c, role, lane) {
+    if (!lane) return { score: 40, lane: null };
+    const avg = laneMeta[role]?.avgWr ?? globalAvgWr;
+    const sample = clamp(lane.games / 20000, 0.15, 1);
+    const wrDelta = (lane.wr - avg) * 7 * sample;
+    const bonus = TIER_BONUS[lane.tierLabel] ?? 0;
+    const presence = Math.min(7, lane.pr * 0.35 + lane.br * 0.25);
+    return {
+      score: clamp(50 + wrDelta + bonus + presence, 5, 95),
+      lane,
+    };
+  }
+
+  function comfortScore(points) {
+    if (!points) return 30;
+    const norm = clamp(Math.log10(points + 1) / 6, 0, 1); // 1M ≈ 1
+    return 35 + 65 * norm;
+  }
+
+  function teamProfile(fighters) {
+    const known = fighters
+      .filter((f) => f.championId)
+      .map((f) => ({ fighter: f, c: champ(f.championId) }))
+      .filter((x) => x.c);
+
+    const damageScore = { magic: 0, physical: 0 };
+    let dur = 0, cc = 0, dmg = 0, util = 0, mob = 0;
+    for (const { c } of known) {
+      const ps = c.playstyle || {};
+      dur += ps.durability ?? 1;
+      cc += ps.crowdControl ?? 1;
+      dmg += ps.damage ?? 1;
+      util += ps.utility ?? 1;
+      mob += ps.mobility ?? 1;
+      if (c.damageType === 'magic') damageScore.magic++;
+      else if (c.damageType === 'physical') damageScore.physical++;
+      else { damageScore.magic += 0.5; damageScore.physical += 0.5; }
+    }
+    const n = known.length;
+    const totalDamage = damageScore.magic + damageScore.physical;
+    const champions = known.map(({ c, fighter }) => ({
+      id: c.id,
+      name: c.name,
+      role: fighter.role || c.mainLane,
+      tags: c.tags,
+      damageType: c.damageType,
+    }));
+    return {
+      known: n,
+      champions,
+      damage: totalDamage
+        ? {
+            magic: pct((damageScore.magic / totalDamage) * 100),
+            physical: pct((damageScore.physical / totalDamage) * 100),
+          }
+        : null,
+      metrics: n
+        ? {
+            frontline: pct((dur / n / 3) * 100),
+            engage: pct((cc / n / 3) * 100),
+            damage: pct((dmg / n / 3) * 100),
+            utility: pct((util / n / 3) * 100),
+            mobility: pct((mob / n / 3) * 100),
+          }
+        : { frontline: 0, engage: 0, damage: 0, utility: 0, mobility: 0 },
+      hasFrontline: known.some(({ c }) => (c.playstyle?.durability ?? 0) >= 2),
+      hasEngage: known.some(({ c }) => (c.playstyle?.crowdControl ?? 0) >= 2 && (c.playstyle?.durability ?? 0) >= 1.5),
+      hasHypercarry: known.some(({ c }) => c.attackType === 'ranged' && (c.playstyle?.damage ?? 0) >= 2.5 && (c.playstyle?.durability ?? 0) <= 1.2),
+      assassins: known.filter(({ c }) => c.tags?.includes('Assassin') || c.classes?.includes('assassin')).length,
+      tanks: known.filter(({ c }) => c.tags?.includes('Tank') || c.classes?.includes('tank')).length,
+      ranged: known.filter(({ c }) => c.attackType === 'ranged').length,
+    };
+  }
+
+  function teamNeeds(allyProfile, enemyProfile) {
+    const needs = [];
+    if (allyProfile.known >= 2) {
+      if ((allyProfile.damage?.magic ?? 0) < 40) needs.push('magic');
+      if (!allyProfile.hasFrontline) needs.push('frontline');
+      if (!allyProfile.hasEngage) needs.push('engage');
+      if (allyProfile.hasHypercarry) needs.push('peel');
+    }
+    if (enemyProfile.assassins >= 2) needs.push('antiAssassin');
+    if (enemyProfile.tanks >= 2) needs.push('antiTank');
+    return [...new Set(needs)];
+  }
+
+  function teamScore(c, role, allyProfile, enemyProfile, needs) {
+    const ps = c.playstyle || {};
+    const dur = ps.durability ?? 1;
+    const cc = ps.crowdControl ?? 1;
+    const util = ps.utility ?? 1;
+    const dmg = ps.damage ?? 1;
+    let score = 50;
+    const notes = [];
+
+    const magic = ['magic', 'mixed'].includes(c.damageType);
+    const physical = ['physical', 'mixed'].includes(c.damageType);
+
+    if (needs.includes('magic') && magic) {
+      score += 13;
+      notes.push({ tone: 'good', text: 'Comble le manque de dégâts magiques' });
+    }
+    if (needs.includes('frontline') && dur >= 2) {
+      score += 12;
+      notes.push({ tone: 'good', text: 'Apporte un vrai frontline' });
+    }
+    if (needs.includes('engage') && cc >= 2 && dur >= 1.5) {
+      score += 10;
+      notes.push({ tone: 'good', text: "Apporte l'engage qui manque" });
+    } else if (needs.includes('engage') && cc >= 2.5) {
+      score += 5;
+    }
+    if (needs.includes('peel') && (util >= 2 || (cc >= 1.5 && dur >= 2))) {
+      score += 5;
+    }
+    if (needs.includes('antiAssassin') && (dur >= 1.5 || cc >= 2)) {
+      score += 7;
+      notes.push({ tone: 'good', text: 'Solide face aux assassins en face' });
+    }
+    if (enemyProfile.assassins >= 2 && cc >= 2) {
+      score += 4;
+    }
+    if (allyProfile.hasHypercarry && role === 'support' && util >= 2) {
+      score += 6;
+      notes.push({ tone: 'good', text: 'Protège et amplifie ta carry' });
+    }
+    if (allyProfile.hasEngage && dmg >= 2.5 && ['magic', 'mixed'].includes(c.damageType)) {
+      score += 5;
+      notes.push({ tone: 'good', text: 'Parfait pour suivre l’engage allié' });
+    }
+    if (enemyProfile.ranged >= 3 && enemyProfile.damage && dur >= 1.5 && cc >= 1.5) {
+      score += 3;
+    }
+
+    return { score: clamp(score, 0, 95), notes };
+  }
+
+  function pickReasons(c, lane, matchupLines, teamNotes, comfort) {
+    const out = [];
+    const best = matchupLines.filter((m) => m.d > 0.5).sort((a, b) => b.d - a.d)[0];
+    const worst = matchupLines.filter((m) => m.d < -0.6).sort((a, b) => a.d - b.d)[0];
+    if (best) {
+      out.push({
+        tone: 'good',
+        text: `Bon matchup contre ${best.name} (${formatDelta(best.d)})`,
+      });
+    }
+    for (const n of teamNotes) out.push(n);
+    if (comfort.points > 0) {
+      out.push({ tone: 'good', text: `Votre maîtrise : ${formatPoints(comfort.points)} pts` });
+    }
+    if (worst) {
+      out.push({
+        tone: 'bad',
+        text: `Attention à ${worst.name} (${formatDelta(worst.d)})`,
+      });
+    }
+    if (lane && lane.games < 5000) {
+      out.push({ tone: 'info', text: 'Peu de données sur ce rôle' });
+    }
+    return dedupeReasons(out).slice(0, 5);
+  }
+
+  // ------------------------------------------------------------ picks
+
+  function recommendPicks({ draft, mastery = {}, pool = null, limit = 6 }) {
+    const all = pool ? new Set(pool.map(Number)) : null;
+    const used = new Set();
+    for (const f of [...(draft.allies || []), ...(draft.enemies || [])]) {
+      if (f.championId) used.add(Number(f.championId));
+      // Le hover du joueur local reste évalué : c'est sa pré-sélection.
+      if (f.pickIntent && !(f.isMe && !f.championId)) used.add(Number(f.pickIntent));
+    }
+    for (const id of [...(draft.bans?.allies || []), ...(draft.bans?.enemies || [])]) {
+      if (id) used.add(Number(id));
+    }
+
+    const allyProfile = teamProfile(draft.allies || []);
+    const enemyProfile = teamProfile(draft.enemies || []);
+    const needs = teamNeeds(allyProfile, enemyProfile);
+    const myRole = draft.myRole || null;
+    const enemyLaner = myRole
+      ? (draft.enemies || []).find((e) => roleOf(e) === myRole && e.championId)
+      : null;
+
+    const candidates = [];
+    for (const c of data.champions) {
+      if (used.has(c.id)) continue;
+      if (all && !all.has(c.id)) continue;
+
+      const points = mastery[c.id]?.points || 0;
+      const role = myRole || c.mainLane;
+      const fit = roleFit(c, role, points);
+      if (!fit.ok) continue;
+
+      const lane = fit.lane;
+      const meta = metaScore(c, role, lane);
+      const comfort = { points, level: mastery[c.id]?.level || 0, score: comfortScore(points) };
+
+      const matchupLines = [];
+      if (enemyLaner) {
+        const m = matchup(c.id, role, enemyLaner.championId);
+        if (m) {
+          const ec = champ(enemyLaner.championId);
+          matchupLines.push({ id: ec.id, name: ec.name, d: m.d, n: m.n });
+        }
+      }
+      const allEnemiesInRole = myRole ? (draft.enemies || []).filter((e) => e.championId && roleOf(e) === myRole) : [];
+      for (const e of allEnemiesInRole) {
+        if (e.championId === enemyLaner?.championId) continue;
+        const m = matchup(c.id, role, e.championId);
+        if (m) { const ec = champ(e.championId); matchupLines.push({ id: ec.id, name: ec.name, d: m.d, n: m.n }); }
+      }
+
+      let matchScore = 50;
+      if (matchupLines.length) {
+        let weighted = 0;
+        for (const m of matchupLines) {
+          const conf = clamp(Math.sqrt(m.n / 500), 0.25, 1);
+          weighted += m.d * conf;
+        }
+        matchScore = clamp(50 + weighted * 5.2, 5, 95);
+      }
+
+      const teamRes = teamScore(c, role, allyProfile, enemyProfile, needs);
+      const weights = { ...WEIGHTS };
+      if (!matchupLines.length) {
+        weights.match = 0;
+        weights.meta += 0.18;
+        weights.team += 0.12;
+      }
+      if (!mastery || Object.keys(mastery).length === 0) {
+        weights.comfort = 0;
+      }
+      // renormalisation
+      const sum = weights.meta + weights.match + weights.team + weights.comfort;
+      for (const k of Object.keys(weights)) weights[k] /= sum;
+
+      const total =
+        meta.score * weights.meta +
+        matchScore * weights.match +
+        teamRes.score * weights.team +
+        comfort.score * weights.comfort;
+
+      const laneForDisplay = lane ? { ...lane, role } : null;
+      candidates.push({
+        id: c.id,
+        name: c.name,
+        imageKey: c.imageKey,
+        slug: c.slug,
+        role,
+        roleLabel: ROLE_LABELS[role] || role,
+        mainLane: c.mainLane,
+        tags: c.tags,
+        classes: c.classes,
+        damageType: c.damageType,
+        attackType: c.attackType,
+        score: round1(total),
+        components: {
+          meta: round1(meta.score),
+          matchup: round1(matchScore),
+          team: round1(teamRes.score),
+          mastery: round1(comfort.score),
+        },
+        tierLabel: lane?.tierLabel || '',
+        winRate: lane?.wr ?? null,
+        pickRate: lane?.pr ?? null,
+        banRate: lane?.br ?? null,
+        games: lane?.games ?? 0,
+        masteryPoints: points,
+        matchupLines: matchupLines.map((m) => ({ name: m.name, d: round1(m.d), n: m.n })),
+        reasons: pickReasons(c, laneForDisplay, matchupLines, teamRes.notes, comfort),
+        warnings: matchupLines.filter((m) => m.d <= -1.5).map((m) => `Faible contre ${m.name} (${formatDelta(m.d)})`),
+      });
+    }
+
+    candidates.sort((a, b) => b.score - a.score || b.masteryPoints - a.masteryPoints || a.name.localeCompare(b.name));
+    return candidates.slice(0, limit);
+  }
+
+  // ------------------------------------------------------------ bans
+
+  function recommendBans({ draft, limit = 5, myPickIds = [] }) {
+    const used = new Set();
+    for (const f of [...(draft.allies || []), ...(draft.enemies || [])]) {
+      if (f.championId) used.add(Number(f.championId));
+      // Le hover du joueur local reste évalué : c'est sa pré-sélection.
+      if (f.pickIntent && !(f.isMe && !f.championId)) used.add(Number(f.pickIntent));
+    }
+    for (const id of [...(draft.bans?.allies || []), ...(draft.bans?.enemies || [])]) {
+      if (id) used.add(Number(id));
+    }
+
+    // Un ban ne sert à rien si le rôle adverse correspondant est déjà verrouillé.
+    const enemyOpenRoles = [...new Set(
+      (draft.enemies || [])
+        .filter((enemy) => !enemy.championId)
+        .map((enemy) => roleOf(enemy))
+        .filter(Boolean),
+    )];
+    if (!enemyOpenRoles.length) return [];
+
+    const me = (draft.allies || []).find((f) => f.isMe);
+    const myTargetId = me ? Number(me.championId || me.pickIntent || 0) : 0;
+    const myTarget = myTargetId ? champ(myTargetId) : null;
+    const myTargetRole = me ? roleOf(me) : null;
+    const canProtectMyPick = Boolean(myTarget && myTargetRole && enemyOpenRoles.includes(myTargetRole));
+    // On ne bannit jamais son propre pick / pré-pick.
+    if (myTargetId) used.add(myTargetId);
+
+    const myPicked = (draft.allies || []).filter((a) => a.championId);
+
+    const rows = [];
+    for (const c of data.champions) {
+      if (used.has(c.id)) continue;
+      let bestMeta = 0;
+      let bestRole = null;
+      for (const role of enemyOpenRoles) {
+        const lane = laneStats(c, role);
+        // Rôle réellement joué : on évite de recommander un ban "off-role"
+        // sur la base d'un échantillon de 2 %.
+        if (!lane || lane.games < 1000 || lane.pctLane < 5) continue;
+        const m = metaScore(c, role, lane);
+        if (m.score > bestMeta) { bestMeta = m.score; bestRole = role; }
+      }
+      if (!bestMeta) continue;
+
+      let counterThreat = 0;
+      const counterNotes = [];
+      for (const ally of myPicked) {
+        const role = roleOf(ally);
+        const m = matchup(c.id, role, ally.championId);
+        if (m && m.d > 0.5 && m.n >= 200) {
+          counterThreat += m.d * clamp(Math.sqrt(m.n / 400), 0.3, 1);
+          const ac = champ(ally.championId);
+          if (ac && counterNotes.length < 2) counterNotes.push(`Counter ${ac.name} (${formatDelta(m.d)})`);
+        }
+      }
+
+      // Le cœur de la demande : les bans protègent le champion pré-sélectionné.
+      let protectScore = 50;
+      let protectNote = '';
+      const protectLane = canProtectMyPick ? laneStats(c, myTargetRole) : null;
+      const protectViable = Boolean(protectLane && protectLane.games >= 1000 && protectLane.pctLane >= 5);
+      if (canProtectMyPick && protectViable) {
+        const m = matchup(c.id, myTargetRole, myTargetId);
+        // Un ban engage : on ne se base que sur un échantillon crédible.
+        if (m && m.n >= 500) {
+          const confidence = clamp(Math.sqrt(m.n / 400), 0.25, 1);
+          protectScore = clamp(50 + m.d * confidence * 8, 0, 100);
+          if (m.d >= 0.5) {
+            protectNote = `Counter votre ${myTarget.name} (${formatDelta(m.d)})`;
+          }
+        }
+      }
+
+      const allyThreat = clamp(50 + counterThreat * 3.2, 0, 100);
+      let score = canProtectMyPick
+        ? clamp(protectScore * 0.55 + bestMeta * 0.35 + allyThreat * 0.10, 0, 100)
+        : clamp(bestMeta * 0.68 + allyThreat * 0.32, 0, 100);
+
+      // Ne pas recommander de bannir un top pick qu'on veut jouer.
+      if (myPickIds.includes(c.id)) score = clamp(score - 12, 0, 100);
+
+      const displayRole = protectNote && protectViable ? myTargetRole : bestRole;
+      const lane = c.lanes[displayRole];
+      rows.push({
+        id: c.id,
+        name: c.name,
+        imageKey: c.imageKey,
+        role: displayRole,
+        roleLabel: ROLE_LABELS[displayRole] || displayRole,
+        tierLabel: lane?.tierLabel || '',
+        score: round1(score),
+        reasons: [
+          ...(protectNote ? [protectNote] : []),
+          `${lane?.tierLabel || '—'} · ${formatPct(lane?.wr ?? 0)} % WR en ${ROLE_LABELS[displayRole] || ''}`,
+          ...counterNotes,
+        ],
+        protects: canProtectMyPick ? { id: myTargetId, name: myTarget.name } : null,
+      });
+    }
+
+    rows.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    return rows.slice(0, limit);
+  }
+
+  // ------------------------------------------------------------ analyse des compos
+
+  function analyze({ draft }) {
+    const allyProfile = teamProfile(draft.allies || []);
+    const enemyProfile = teamProfile(draft.enemies || []);
+    const needs = teamNeeds(allyProfile, enemyProfile);
+    const needsLabels = needs.map((n) => ({
+      magic: 'Dégâts magiques',
+      frontline: 'Frontline',
+      engage: 'Engage / CC',
+      peel: 'Peel pour la carry',
+      antiAssassin: 'Réponse aux assassins',
+      antiTank: 'Dégâts anti-tank',
+    }[n])).filter(Boolean);
+
+    const threats = [];
+    if (enemyProfile.assassins >= 2) threats.push('Menace assassins');
+    if ((enemyProfile.damage?.magic ?? 0) >= 60) threats.push('Dégâts magiques');
+    if ((enemyProfile.damage?.physical ?? 0) >= 60) threats.push('Dégâts physiques');
+    if (enemyProfile.hasFrontline && enemyProfile.tanks >= 2) threats.push('Front lourd');
+    if (enemyProfile.hasEngage) threats.push('Engage adverse');
+    if (enemyProfile.ranged >= 3 && (enemyProfile.metrics.damage ?? 0) >= 60) threats.push('Poke / portée');
+
+    return { allies: allyProfile, enemies: enemyProfile, needs: needsLabels, threats };
+  }
+
+  function analyzeDraft({ draft, mastery = {}, pool = null, limit = 6 }) {
+    const picks = recommendPicks({ draft, mastery, pool, limit });
+    const myPickIds = picks.slice(0, 3).map((pick) => pick.id);
+    return {
+      picks,
+      bans: recommendBans({ draft, limit: 5, myPickIds }),
+      analysis: analyze({ draft }),
+    };
+  }
+
+  return { analyzeDraft, recommendPicks, recommendBans, analyze, matchup, metaScore };
+}
+
+// ------------------------------------------------------------ format
+
+function formatPct(v) { return String(Number(v).toFixed(1)).replace('.', ','); }
+function formatDelta(v) { return `${v > 0 ? '+' : ''}${Number(v).toFixed(1).replace('.', ',')}`; }
+function formatPoints(n) {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace('.', ',')} M`;
+  if (n >= 1000) return `${Math.round(n / 1000)} k`;
+  return String(n);
+}
+function dedupeReasons(list) {
+  const seen = new Set();
+  return list.filter((r) => {
+    if (seen.has(r.text)) return false;
+    seen.add(r.text);
+    return true;
+  });
+}
