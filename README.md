@@ -1,5 +1,7 @@
 # DraftPick
 
+[![CI](https://github.com/Luriot/draftpick/actions/workflows/ci.yml/badge.svg)](https://github.com/Luriot/draftpick/actions/workflows/ci.yml)
+
 Assistant de draft **League of Legends** qui tourne en local : il lit la sélection
 de champions depuis le client (API locale LCU, **en lecture seule**) et classe les
 meilleurs picks pour votre rôle à partir de votre équipe, de l'équipe adverse,
@@ -8,6 +10,14 @@ de la méta et de votre maîtrise du compte.
 Pas de clé Riot, pas de dépendance npm, pas d'automatisation de pick/ban.
 
 ![Aperçu de DraftPick](docs/screenshot.png)
+
+## Télécharger
+
+Les installeurs Windows sont publiés dans les
+[Releases GitHub](https://github.com/Luriot/draftpick/releases).
+
+Prérequis : **Node.js 20+** et WebView2. L'installeur n'est pas signé :
+SmartScreen peut afficher « Éditeur inconnu » (voir la section desktop).
 
 ## Lancer
 
