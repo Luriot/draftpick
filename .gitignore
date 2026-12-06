@@ -2,3 +2,5 @@ node_modules/
 .cache/
 .tmp/
 *.log
+src-tauri/target/
+src-tauri/gen/

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DraftPick</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center;
+      background: #070b12; color: #e8edf4;
+      font: 14px/1.6 "Segoe UI", sans-serif;
+    }
+    main { max-width: 520px; padding: 32px; }
+    h1 { margin: 0 0 8px; color: #c8aa6e; font: 600 28px/1.1 Bahnschrift, "Segoe UI", sans-serif; }
+    p { color: #93a1b3; }
+    code { color: #d7c394; }
+    .retry { margin-top: 20px; color: #c8aa6e; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>DraftPick</h1>
+    <p>Le serveur local n’a pas pu démarrer.</p>
+    <p>Vérifie que <strong>Node.js</strong> est installé et que le port <code>4711</code> est libre, puis relance l’application.</p>
+    <p>Journal : <code>%TEMP%\draftpick-server.log</code></p>
+    <p class="retry">Si le serveur vient de démarrer, ouvre <a href="http://127.0.0.1:4711" style="color:#c8aa6e">127.0.0.1:4711</a>.</p>
+  </main>
+</body>
+</html>

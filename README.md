@@ -29,6 +29,38 @@ npm start -- --lockfile "D:\\Riot Games\\League of Legends\\lockfile"
 
 Sous Windows, on peut aussi double-cliquer `start.bat`.
 
+### Application de bureau (Tauri + WebView2)
+
+Le dépôt contient une coque desktop **Tauri 2** qui affiche la même interface dans
+une fenêtre Windows classique. Pas d’Electron, pas de navigateur embarqué : Tauri
+utilise **WebView2**, déjà présent sur Windows 10/11.
+
+```bash
+npm run app:dev     # développement (Rust + WebView2)
+npm run app:build   # exécutable portable : src-tauri/target/release/draftpick.exe
+npm run app:bundle  # installateur NSIS + ressources
+```
+
+- Au lancement, l’app démarre le serveur Node local si le port `4711` est libre,
+  attend qu’il réponde, puis ouvre la fenêtre. Si un serveur tourne déjà, elle le
+  réutilise. Elle arrête uniquement le serveur qu’elle a démarré.
+- **Fenêtre normale**, décorée, sans always-on-top ni forçage au premier plan ;
+  ce n’est pas un overlay.
+- Node.js doit être installé et accessible (`DRAFTPICK_NODE` permet de pointer
+  `node.exe`). Journal du serveur : `%TEMP%\draftpick-server.log`.
+- Pour construire l’app : Rust stable + Visual Studio Build Tools (C++). WebView2
+  est requis à l’exécution.
+- L’exécutable lancé depuis le dépôt utilise les fichiers du projet ; la version
+  `app:bundle` embarque `server.mjs`, `src/`, `data/` et `public/` en ressources.
+
+![Fenêtre desktop DraftPick](docs/tauri-window.png)
+
+**Empreinte mesurée sur ce poste** : exécutable 8,9 Mo, installeur NSIS 2,5 Mo.
+L’app fait ~25 Mo, le serveur Node ~90 Mo, et les processus WebView2 ~300 Mo.
+Tauri économise surtout le disque par rapport à Electron (pas de Chromium
+embarqué) ; la RAM reste celle de WebView2 + Node. Pour descendre vraiment, il
+faudrait réécrire l’interface en natif.
+
 ## Ce que l'interface affiche
 
 - **Votre équipe / l'équipe adverse** : rôles, picks verrouillés, hovers, bans.
@@ -142,6 +174,7 @@ src/rank.mjs           rang LCU → palier de stats, libellés, parsing
 src/version.mjs        comparaison de patch client / snapshot
 src/demo.mjs           simulation complète de champ select (mode démo)
 public/                interface (HTML/CSS/JS, zéro framework)
+src-tauri/             coque desktop Tauri 2 + WebView2 (fenêtre classique)
 scripts/build-data.mjs construction du snapshot de stats
 data/meta.json         snapshot stats + champions
 test/                  tests moteur + simulation (node --test)
@@ -185,7 +218,8 @@ simulation de démo, le mapping rang → palier et la détection de patch.
   par lane principale.
 - L'outil dépend du lockfile : s'il n'est pas trouvé, démarrez le client ou
   passez `--lockfile`.
-- Pas de version Electron/overlay pour l'instant : l'interface est un onglet web.
+- La coque desktop reste une fenêtre classique : pas d’overlay, pas d’always-on-top.
+- L’app Tauri nécessite Node.js installé (elle ne l’embarque pas).
 
 ---
 
