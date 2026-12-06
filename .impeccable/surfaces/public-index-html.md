@@ -24,7 +24,7 @@ related_targets: ["public/app.js","public/styles.css"]
 
 ## Chosen direction
 
-Pinned by the user: strongly DPM-like. A dark draft command deck: left rail, champion art as data, probability band, composition radar, and a bottom shelf of champion cards. DPM is a reference for density and hierarchy, never a source of assets.
+Pinned by the user: strongly DPM-like. A dark draft command deck: left barre compacte, champion art as data, probability band, composition radar, and a bottom shelf of champion cards. DPM is a reference for density and hierarchy, never a source of assets.
 
 ## Memorable moment
 
@@ -34,11 +34,11 @@ The enemy role guesses visibly settle as champions lock; the player can pin a ro
 
 THESIS: DraftPick becomes a live command deck for champ select, not a stack of cards or a stats page. The screen answers “what do I pick, why, and what could go wrong” in one scan.
 
-OWN-WORLD: Graphite-black ground, blue and red team fields, restrained gold accent, champion splash art cropped as structural plates, compact measured labels, a left rail, and a red/blue probability band. DPM-like density, DraftPick’s own diamond identity and data language.
+OWN-WORLD: Graphite-black ground, blue and red team fields, restrained gold accent, champion splash art cropped as structural plates, compact measured labels, a left barre compacte, and a red/blue probability band. DPM-like density, DraftPick’s own diamond identity and data language.
 
 STORY: Scan both teams and the role guesses; read the composition balance and estimated odds; choose from the pick shelf; open the selected pick’s reasons; adjust an enemy role when the inference is wrong.
 
-FIRST VIEWPORT: 1200×720. Left rail 190px with brand, version, Draft/Guide/Releases/Data, account rank. Main: phase/timer header; five enemy portrait cards with role pills; ally five compact cards; a centered win-estimate bar and radar; selected-pick detail strip; a bottom shelf of eight large champion cards with efficiency deltas and “Tous les picks”.
+FIRST VIEWPORT: 1200×720. Left barre compacte 190px with brand, version, Draft/Guide/Releases/Data, account rank. Main: phase/timer header; five enemy portrait cards with role pills; ally five compact cards; a centered win-estimate bar and radar; selected-pick detail strip; a bottom shelf of eight large champion cards with efficiency deltas and “Tous les picks”.
 
 FORM: Pinned reference, code-led. DPM-like dashboard, Operate mode. seed: none (pinned by user).
 

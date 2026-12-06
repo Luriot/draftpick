@@ -80,6 +80,7 @@ fn start_server(root: &Path) -> Option<Child> {
     command
         .arg("server.mjs")
         .current_dir(root)
+        .env("DRAFTPICK_DESKTOP", "1")
         .stdin(Stdio::null())
         .stdout(stdout.map(Stdio::from).unwrap_or_else(Stdio::null))
         .stderr(stderr.map(Stdio::from).unwrap_or_else(Stdio::null));

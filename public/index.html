@@ -6,65 +6,39 @@
   <meta name="color-scheme" content="dark">
   <title>DraftPick — assistant de draft League of Legends</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="preload" href="/styles.css?v=58" as="style">
-  <link rel="stylesheet" href="/styles.css?v=58">
-  <script src="/app.js?v=58" defer></script>
+  <link rel="preload" href="/styles.css?v=61" as="style">
+  <link rel="stylesheet" href="/styles.css?v=61">
+  <script src="/app.js?v=61" defer></script>
 </head>
 <body>
   <div class="shell">
-    <aside class="rail" aria-label="Navigation DraftPick">
-      <a class="brand" href="/" aria-label="DraftPick, accueil">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span class="brand-text"><b>DRAFTPICK</b><small>DRAFT ASSISTANT</small></span>
-      </a>
-
-      <div class="rail-version">
-        <span>v<span id="appVersion">—</span></span>
-        <span class="rail-state-dot" id="railStateDot" aria-hidden="true"></span>
-      </div>
-
-      <nav class="rail-nav" aria-label="Sections">
-        <a class="rail-item is-active" href="/"><span class="rail-icon"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13.8 8 8 13.8 2.2 8Z"/><path d="M8 5.3 10.7 8 8 10.7 5.3 8Z"/></svg></span>Draft</a>
-        <a class="rail-item" href="/guide.html"><span class="rail-icon"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.8h10v10.4H3z"/><path d="M3 6h10M6 6v7.2"/></svg></span>Guide</a>
-        <button class="rail-item" id="releasesBtn" type="button"><span class="rail-icon"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M6 4h6v6"/></svg></span>Releases</button>
-      </nav>
-
-      <div class="rail-rule" aria-hidden="true"></div>
-
-      <nav class="rail-nav" aria-label="Outils">
-        <button class="rail-item" id="railRefresh" type="button">
-          <span class="rail-icon"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 7.2A4.8 4.8 0 0 1 12.3 5M12.6 8.8A4.8 4.8 0 0 1 3.7 11"/><path d="M12.3 2.7v2.4H9.9M3.7 13.3v-2.4h2.4"/></svg></span>
-          <span>Données</span>
-          <span class="rail-meta" id="railDataState">—</span>
-        </button>
-        <button class="rail-item" id="demoToggle" type="button">
-          <span class="rail-icon"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 14 8 8 14 2 8Z"/></svg></span>
-          <span id="demoLabel">Démo</span>
-        </button>
-        <button class="rail-item rail-update" id="appUpdateBtn" type="button" hidden>
-          <span class="rail-icon"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4.5 6.5 8 3l3.5 3.5"/><path d="M3 13h10"/></svg></span>
-          <span>Mise à jour</span>
-          <span class="rail-meta" id="appUpdateVersion"></span>
-        </button>
-      </nav>
-
-      <div class="rail-spacer"></div>
-
-      <div class="rail-account" id="account" hidden>
-        <span class="avatar" id="accountAvatar"></span>
-        <span class="account-text">
-          <b id="accountName">—</b>
-          <small id="accountLevel"></small>
-        </span>
-      </div>
-
-      <div class="rail-foot">
-        <span id="patchChip" title="Patch des données">Patch —</span>
-        <span class="rail-foot-note">Lecture seule · non affilié à Riot</span>
-      </div>
-    </aside>
-
     <div class="workspace">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="DraftPick, accueil">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-text"><b>DRAFTPICK</b><small>DRAFT ASSISTANT</small></span>
+        </a>
+        <span class="top-version">v<span id="appVersion">—</span></span>
+        <span class="topbar-rule" aria-hidden="true"></span>
+        <button class="top-action" id="railRefresh" type="button">
+          Données <span id="railDataState">—</span>
+        </button>
+        <button class="top-action top-update" id="appUpdateBtn" type="button" hidden>
+          Installer <span id="appUpdateVersion"></span>
+        </button>
+        <a class="top-link" href="/guide.html">Guide</a>
+        <button class="top-link" id="releasesBtn" type="button">Releases</button>
+        <button class="top-link" id="demoToggle" type="button"><span id="demoLabel">Démo</span></button>
+        <span class="top-spacer"></span>
+        <span class="top-conn">
+          <span class="rail-state-dot" id="railStateDot" aria-hidden="true"></span>
+          <span id="patchChip" title="Patch des données">Patch —</span>
+        </span>
+        <div class="account" id="account" hidden>
+          <span class="avatar" id="accountAvatar"></span>
+          <span class="account-text"><b id="accountName">—</b><small id="accountLevel"></small></span>
+        </div>
+      </header>
       <main class="main" id="main">
         <section class="waiting" id="waiting" aria-live="polite">
           <div class="waiting-inner">

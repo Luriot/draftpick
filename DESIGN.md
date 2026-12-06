@@ -6,7 +6,7 @@
 
 ## World
 
-Fond graphite presque noir, bleu et rouge uniquement pour les équipes, or discret pour la marque et la sélection. Les splashs de champions sont des plaques structurelles, pas des vignettes décoratives. Le rail gauche porte la navigation et l’état du compte ; le centre porte l’estimation de composition, le radar et le détail ; la shelf du bas est la surface de décision.
+Fond graphite presque noir, bleu et rouge uniquement pour les équipes, or discret pour la marque et la sélection. Les splashs de champions sont des plaques structurelles, pas des vignettes décoratives. La barre compacte porte la marque et les outils ; le centre porte l’estimation de composition, le radar et le détail ; la shelf du bas est la surface de décision.
 
 ## Tokens
 
@@ -35,7 +35,7 @@ Fond graphite presque noir, bleu et rouge uniquement pour les équipes, or discr
 
 ## Layout
 
-- `.shell` : rail fixe 196 px + workspace.
+- `.shell` : workspace plein écran avec barre compacte en haut.
 - `.topboard` : deux équipes en cartes de 5 + carte d’estimation au centre.
 - `.analysisboard` : radar 206 px, détail du pick en 1fr, lecture des compos 278 px.
 - `.shelf` : 8 cartes de picks qui remplissent la hauteur restante.
@@ -43,7 +43,7 @@ Fond graphite presque noir, bleu et rouge uniquement pour les équipes, or discr
 
 ## Components
 
-- **Rail** : marque, version, Draft/Guide/Releases, Données (patch + refresh), Démo, compte et rang, pied de page légal.
+- **Topbar** : marque, version, Données (patch + refresh), Releases, Démo, patch, compte et rang.
 - **Carte de champion d’équipe** : splash, rôle, tier, nom, WR ; pour l’adversaire, un sélecteur de rôle estimé (Auto / rôle forcé) et un indicateur de source.
 - **Carte d’estimation** : bleu/rouge, pourcentage, barre, mention « heuristique » ; 50/50 tant que l’échantillon est incomplet.
 - **Radar** : 5 axes (frontline, engage, dégâts, utilité, mobilité), deux polygones, légende.
@@ -57,7 +57,7 @@ Fond graphite presque noir, bleu et rouge uniquement pour les équipes, or discr
 - Les rôles adverses se précisent à chaque champion verrouillé ; un override manuel est prioritaire et se répercute sur le matchup, les bans et la win estimate.
 - Cliquer une carte de pick met à jour le détail sans quitter le deck ; après verrouillage, la shelf reste une surface de comparaison.
 - Les changements de phase ouvrent automatiquement Bans ou Picks.
-- La mise à jour des stats est signalée par le rail Données et ne bloque pas l’ancien snapshot.
+- La mise à jour des stats est signalée par l’entrée Données et ne bloque pas l’ancien snapshot.
 
 ## Motion
 

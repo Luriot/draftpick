@@ -661,3 +661,62 @@ button { cursor: pointer; }
 .role-picker select { font-size: 11px; }
 .turn-side small { font-size: 10px; }
 .legal { font-size: 10px; }
+
+/* Shell sans rail : barre compacte en haut, plus d'espace pour le deck. */
+.shell { display: block; height: 100vh; overflow: hidden; }
+.workspace { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.topbar {
+  min-height: 43px; display: flex; align-items: center; gap: 10px;
+  padding: 6px 14px; border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(13, 20, 31, 0.96), rgba(8, 13, 21, 0.92));
+}
+.topbar .brand { padding: 0; gap: 9px; flex: 0 0 auto; }
+.topbar .brand-mark { width: 17px; height: 17px; }
+.topbar .brand-text b { font-size: 13px; }
+.topbar .brand-text small { display: none; }
+.top-version { color: var(--dim); font-size: 10px; letter-spacing: 0.02em; }
+.topbar-rule { width: 1px; height: 17px; background: var(--line); }
+.top-action {
+  border: 0; background: none; color: var(--muted); font-size: 11px;
+  padding: 4px 5px; border-radius: 3px;
+}
+.top-action:hover { color: var(--text); background: rgba(157, 178, 205, 0.06); }
+.top-action #railDataState { color: var(--dim); font-size: 9px; margin-left: 3px; }
+.top-action.is-warning { color: var(--gold-bright); }
+.top-action.is-warning #railDataState { color: var(--amber); }
+.top-update { color: var(--gold-bright); background: rgba(200, 170, 110, 0.08); }
+.top-update:hover { background: rgba(200, 170, 110, 0.15); }
+.top-update:disabled { opacity: 0.55; cursor: default; }
+.top-link {
+  border: 0; background: none; color: var(--dim); font-size: 11px;
+  text-decoration: none; padding: 4px 5px; border-radius: 3px;
+}
+.top-link:hover { color: var(--text); background: rgba(157, 178, 205, 0.06); }
+.top-spacer { flex: 1; }
+.top-conn { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 9px; }
+.topbar .account { gap: 6px; }
+.topbar .avatar { width: 25px; height: 25px; font-size: 10px; }
+.topbar .account-text b { font-size: 10px; }
+.topbar .account-text small { font-size: 8px; }
+.main { padding: 10px 12px 6px; }
+.draft { gap: 8px; }
+.turnbar { padding-bottom: 8px; }
+.analysisboard { min-height: 164px; }
+.shelf { padding-top: 6px; }
+.shelf-cards { gap: 6px; }
+
+@media (max-width: 1120px) {
+  .topbar { gap: 7px; padding-left: 10px; padding-right: 10px; }
+  .top-version { display: none; }
+  .topbar-rule { display: none; }
+  .top-conn { display: none; }
+}
+@media (max-width: 820px) {
+  .topbar { flex-wrap: wrap; gap: 6px; }
+  .top-link, .top-action { font-size: 10px; }
+  .top-spacer { display: none; }
+  .topbar .account { margin-left: auto; }
+}
+.topbar .account { display: flex; align-items: center; min-width: 0; }
+.topbar .account-text { min-width: 0; }
+.fighter-art, .pick-art { background-size: cover; background-position: center 18%; }

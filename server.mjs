@@ -7,6 +7,8 @@
  * - sert l'interface web sur http://127.0.0.1:4711
  */
 import http from 'node:http';
+import crypto from 'node:crypto';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -128,6 +130,9 @@ async function checkAppUpdate(force = false) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const release = await res.json();
       const latest = String(release.tag_name || '').replace(/^v/i, '');
+      const assets = Array.isArray(release.assets) ? release.assets : [];
+      const installer = assets.find((asset) => /setup\.exe$/i.test(asset.name));
+      const checksum = assets.find((asset) => /SHA256SUMS\.txt$/i.test(asset.name));
       appUpdate = {
         at: Date.now(),
         value: latest ? {
@@ -135,6 +140,9 @@ async function checkAppUpdate(force = false) {
           url: release.html_url || RELEASES_URL,
           publishedAt: release.published_at || null,
           available: isNewerVersion(latest, APP_VERSION),
+          installerUrl: installer?.browser_download_url || null,
+          installerName: installer?.name || null,
+          checksumUrl: checksum?.browser_download_url || null,
         } : null,
         pending: null,
       };
@@ -168,6 +176,58 @@ function openReleasePage() {
     spawn('xdg-open', [url], opts).unref();
   }
   return true;
+}
+
+function trustedReleaseUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:'
+      && url.hostname === 'github.com'
+      && url.pathname.startsWith('/Luriot/draftpick/releases/download/');
+  } catch {
+    return false;
+  }
+}
+
+async function installUpdate({ dry = false } = {}) {
+  const update = await checkAppUpdate(true);
+  if (!update?.available) {
+    return { ok: false, status: 409, error: 'Aucune mise à jour disponible.' };
+  }
+  if (!process.env.DRAFTPICK_DESKTOP || process.platform !== 'win32') {
+    return { ok: false, mode: 'manual', url: update.url || RELEASES_URL };
+  }
+  if (!update.installerUrl || !trustedReleaseUrl(update.installerUrl)) {
+    return { ok: false, status: 502, error: 'Installeur de release introuvable.' };
+  }
+
+  const response = await fetch(update.installerUrl, { signal: AbortSignal.timeout(120_000) });
+  if (!response.ok) throw new Error(`Téléchargement impossible (HTTP ${response.status})`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+
+  if (update.checksumUrl && trustedReleaseUrl(update.checksumUrl)) {
+    const sumsResponse = await fetch(update.checksumUrl, { signal: AbortSignal.timeout(20_000) });
+    if (!sumsResponse.ok) throw new Error('Checksum de release indisponible');
+    const sums = await sumsResponse.text();
+    const line = sums.split(/\r?\n/).find((entry) => entry.trim().endsWith(update.installerName));
+    const expected = line?.trim().split(/\s+/)[0]?.toLowerCase();
+    if (!expected || !/^[a-f0-9]{64}$/.test(expected)) throw new Error('Checksum de release invalide');
+    const actual = crypto.createHash('sha256').update(bytes).digest('hex');
+    if (actual !== expected) throw new Error('Le checksum de l’installeur ne correspond pas');
+  } else {
+    throw new Error('Checksum de release introuvable');
+  }
+
+  const installerPath = path.join(os.tmpdir(), `DraftPick-${update.latest}-setup.exe`);
+  await fs.promises.writeFile(installerPath, bytes);
+  if (dry) return { ok: true, dry: true, bytes: bytes.length, path: installerPath };
+
+  spawn(installerPath, [], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false,
+  }).unref();
+  return { ok: true, mode: 'installer', bytes: bytes.length };
 }
 
 async function refreshLatestPatch(force = false) {
@@ -320,6 +380,15 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true }, 200);
     }
 
+    if (pathname === '/api/install-update' && req.method === 'POST') {
+      try {
+        const result = await installUpdate({ dry: url.searchParams.get('dry') === '1' });
+        return sendJson(res, result, result.ok || result.mode === 'manual' ? 200 : (result.status || 502));
+      } catch (error) {
+        return sendJson(res, { ok: false, error: error.message }, 502);
+      }
+    }
+
     if (pathname === '/api/state') {
       const demo = url.searchParams.get('demo') === '1';
       const elapsed = Math.max(0, Number(url.searchParams.get('t')) || 0);
@@ -340,6 +409,22 @@ const server = http.createServer(async (req, res) => {
       const champion = byId.get(Number(match[1]));
       if (!champion) return sendText(res, 404, 'Champion inconnu');
       return redirect(res, `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${encodeURIComponent(champion.imageKey)}_0.jpg`);
+    }
+
+    match = pathname.match(/^\/api\/loading\/(\d+)$/);
+    if (match) {
+      const champion = byId.get(Number(match[1]));
+      if (!champion) return sendText(res, 404, 'Champion inconnu');
+      return redirect(res, `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(data.ddragonVersion)}/img/champion/loading/${encodeURIComponent(champion.imageKey)}_0.jpg`);
+    }
+
+    match = pathname.match(/^\/api\/portrait\/(\d+)$/);
+    if (match) {
+      const champion = byId.get(Number(match[1]));
+      if (!champion) return sendText(res, 404, 'Champion inconnu');
+      const key = String(champion.alias || champion.imageKey || '').toLowerCase();
+      if (!key) return sendText(res, 404, 'Champion inconnu');
+      return redirect(res, `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/assets/characters/${encodeURIComponent(key)}/skins/base/images/${encodeURIComponent(key)}_splash_centered_0.jpg`);
     }
 
     if (pathname.startsWith('/api/')) return sendJson(res, { ok: false, error: 'Route inconnue' }, 404);

@@ -74,7 +74,7 @@ faudrait réécrire l’interface en natif.
 
 ## Ce que l'interface affiche
 
-- **Deck de draft DPM-like** : rail de navigation, deux équipes en portraits,
+- **Deck de draft DPM-like** : barre compacte en haut, deux équipes en portraits,
   barre d’estimation de composition, radar et shelf de picks en bas.
 - **Votre équipe / l'équipe adverse** : rôles, picks, hovers, bans. Les rôles
   adverses sont **devinés** à partir des distributions de lanes, recalculés à
@@ -100,12 +100,15 @@ faudrait réécrire l’interface en natif.
   ce qui montre l’évaluation de pré-sélection en direct. La démo simule un
   compte **Or II** et utilise donc les stats Or. Accessible via `Démo` ou
   `?demo=1` (aucun draft réel nécessaire).
-- **Fraîcheur des stats** : l’entrée `Données` du rail signale un patch décalé
+- **Fraîcheur des stats** : l’entrée `Données` de la barre signale un patch décalé
   et permet de reconstruire les données en un clic ; le serveur recharge ensuite
   le fichier sans redémarrage.
 - **Mise à jour de l’app** : vérification des releases GitHub au démarrage et
-  toutes les heures ; une entrée `Mise à jour` apparaît si une version plus
-  récente existe et ouvre la page de release. Pas d’installation silencieuse.
+  toutes les heures. Si une version plus récente existe, l’entrée `Installer`
+  télécharge l’installeur officiel, vérifie son SHA-256 et le lance. L’installeur
+  met à niveau en place : **pas besoin de désinstaller l’ancienne version**. Le
+  flux reste interactif (l’installeur doit être suivi) ; pas d’installation
+  silencieuse.
 - **Rôle manuel** : en blind pick / sans rôle assigné, un sélecteur apparaît
   pour choisir la lane à évaluer ; les recommandations et les bans s’y adaptent.
 
@@ -146,7 +149,7 @@ Le script refait les requêtes manquantes (cache dans `.cache/`), récupère les
 Les sites de stats peuvent changer leur format : le script échoue proprement et
 conserve les anciennes données.
 
-L’entrée **Données** du rail lance ce script, puis recharge les données à chaud.
+L’entrée **Données** de la barre lance ce script, puis recharge les données à chaud.
 La détection compare le patch du snapshot au patch du client (ou au dernier
 patch Data Dragon si le client est fermé). Pendant la mise à jour, l’ancien
 snapshot reste utilisé ; en cas d’échec, il est conservé. Le système ne lance
@@ -243,8 +246,9 @@ la détection de patch et la comparaison de versions.
   par lane principale.
 - Les rôles adverses et la barre de win sont des estimations ; l’interface
   permet de corriger un rôle, pas la probabilité.
-- La mise à jour de l’app est une notification + lien vers la release, pas une
-  installation automatique ; l’installeur reste non signé (SmartScreen).
+- La mise à jour de l’app télécharge et lance l’installeur officiel (upgrade en
+  place, sans désinstallation), mais l’installation reste interactive ; pas
+  d’auto-update silencieux. L’installeur reste non signé (SmartScreen).
 - L'outil dépend du lockfile : s'il n'est pas trouvé, démarrez le client ou
   passez `--lockfile`.
 - La coque desktop reste une fenêtre classique : pas d’overlay, pas d’always-on-top.

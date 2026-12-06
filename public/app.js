@@ -35,6 +35,7 @@ const ui = {
   enemyRoles: readEnemyOverrides(),
   refreshStatus: null,
   refreshBusy: false,
+  updateBusy: false,
   lockedId: null,
 };
 
@@ -119,7 +120,7 @@ function init() {
   els.demoReplay.addEventListener('click', resetDemo);
   els.waitDemo.addEventListener('click', () => setDemo(true));
   els.releasesBtn.addEventListener('click', openReleasePage);
-  els.appUpdateBtn.addEventListener('click', openReleasePage);
+  els.appUpdateBtn.addEventListener('click', installUpdate);
   els.railRefresh.addEventListener('click', triggerDataRefresh);
   els.tabPicks.addEventListener('click', () => selectTab('picks'));
   els.tabBans.addEventListener('click', () => selectTab('bans'));
@@ -633,7 +634,7 @@ function fighterCardHTML(fighter, isAlly) {
     : '';
   return `<article class="${classes}">
     ${hasChampion
-      ? `<div class="fighter-art" style="background-image:url('/api/splash/${Number(fighter.displayId)}')"></div>`
+      ? `<div class="fighter-art" style="background-image:url('/api/portrait/${Number(fighter.displayId)}'),url('/api/loading/${Number(fighter.displayId)}'),url('/api/icon/${Number(fighter.displayId)}')"></div>`
       : '<span class="fighter-empty-mark" aria-hidden="true"></span>'}
     <span class="fighter-role-badge ${roleClass}" title="${esc(roleTitle)}">${esc(roleLabel)}${isMe ? ' · VOUS' : ''}</span>
     ${meta?.tierLabel && hasChampion ? `<span class="fighter-tier">${esc(meta.tierLabel)}</span>` : ''}
@@ -917,7 +918,7 @@ function pickCardHTML(item, { isBan, selected, intent }) {
   return `<button class="pick-card ${isBan ? 'is-ban' : ''} ${selected ? 'is-selected' : ''} ${intent ? 'is-intent' : ''}"
     type="button" data-pick="${Number(item.id)}" aria-pressed="${Boolean(selected)}"
     title="${esc(item.name)} · efficacité ${Math.round(item.score)}/100${intent ? ' · pré-sélection' : ''}">
-    <span class="pick-art" style="background-image:url('/api/splash/${Number(item.id)}')"></span>
+    <span class="pick-art" style="background-image:url('/api/portrait/${Number(item.id)}'),url('/api/loading/${Number(item.id)}'),url('/api/icon/${Number(item.id)}')"></span>
     ${tier ? `<span class="pick-tier">${esc(tier)}</span>` : ''}
     <span class="pick-eff">${Math.round(item.score)}<small>%</small></span>
     <span class="pick-info">
@@ -1024,6 +1025,31 @@ async function triggerDataRefresh() {
     els.railRefresh.disabled = false;
   } finally {
     ui.refreshBusy = false;
+  }
+}
+
+async function installUpdate() {
+  if (ui.updateBusy) return;
+  ui.updateBusy = true;
+  els.appUpdateBtn.disabled = true;
+  els.appUpdateVersion.textContent = '…';
+  try {
+    const response = await fetch('/api/install-update', { method: 'POST' });
+    const payload = await response.json().catch(() => ({}));
+    if (payload.mode === 'manual') {
+      window.open(payload.url || ui.raw?.appUpdate?.url, '_blank', 'noopener');
+      showToast('L’installeur est sur la release GitHub.');
+      return;
+    }
+    if (!response.ok || !payload.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+    showToast('Installeur lancé. Pas besoin de désinstaller : suis l’installeur, puis relance DraftPick.');
+  } catch (error) {
+    showToast('Mise à jour impossible : ' + error.message);
+  } finally {
+    ui.updateBusy = false;
+    els.appUpdateBtn.disabled = false;
+    const latest = ui.raw?.appUpdate?.latest;
+    els.appUpdateVersion.textContent = latest ? 'v' + latest : '';
   }
 }
 

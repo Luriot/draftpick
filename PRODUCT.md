@@ -25,7 +25,7 @@ Un assistant de draft local, sans clé Riot ni overlay, qui combine des stats Lo
 - Lecture seule du LCU : aucun pick/ban automatisé, aucune injection.
 - EUW pour l'instant ; les données Lolalytics sont globales, sans filtre régional.
 - Le rang solo/duo est lu via le LCU ; non classé ou indisponible → repli Émeraude+.
-- Mise à jour des stats par détection de patch + action de rafraîchissement ; mise à jour de l'app par vérification des releases GitHub et notification.
+- Mise à jour des stats par détection de patch + action de rafraîchissement ; mise à jour de l'app par vérification des releases GitHub, téléchargement vérifié et lancement de l'installeur d'upgrade en place.
 - Pas d'overlay ni de fenêtre always-on-top : une fenêtre classique, sans forçage au premier plan.
 
 ## Capabilities and Constraints
@@ -36,8 +36,8 @@ Un assistant de draft local, sans clé Riot ni overlay, qui combine des stats Lo
 - Scores composites explainables (méta, matchup, composition) et raisons lisibles ; les probabilités de victoire affichées sont des estimations heuristiques, jamais des prédictions.
 - Liste complète des picks du rôle avec recherche et comparaison.
 - Bans personnalisés contre la pré-sélection, sans proposer le pré-pick du joueur.
-- Interface DPM-like demandée explicitement : sidebar, équipes en portraits, barre de probabilité, radar de composition, cartes de picks en bas.
-- Mise à jour app : vérification de version + notification/lien vers la release ; pas d'auto-installation silencieuse dans cette version.
+- Interface DPM-like demandée explicitement : barre compacte, équipes en portraits, barre de probabilité, radar de composition, cartes de picks en bas.
+- Mise à jour app : vérification de version + téléchargement vérifié + lancement de l'installeur (upgrade en place, sans désinstallation manuelle) ; pas d'auto-installation silencieuse dans cette version.
 - HORS PÉRIMÈTRE confirmé : overlay, always-on-top, historique personnel via API Riot, stats par région, matchups par palier (baseline Émeraude+), automatisation pick/ban.
 
 ## Brand Commitments
