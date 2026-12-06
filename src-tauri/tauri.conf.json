@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "DraftPick",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.draftpick.desktop",
   "build": {
     "frontendDist": "ui"
@@ -15,7 +15,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -28,6 +30,12 @@
       "../src": "src",
       "../data": "data",
       "../public": "public"
+    },
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      }
     }
   }
 }
