@@ -23,6 +23,7 @@ import { isNewerVersion, patchCheck } from './src/version.mjs';
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
 const DATA_FILE = path.join(ROOT, 'data', 'meta.json');
+const RANK_MATCHUP_DIR = path.join(ROOT, 'data', 'rank-matchups');
 
 const args = parseArgs(process.argv.slice(2));
 const PORT = Number(args.port || process.env.PORT || 4711);
@@ -35,6 +36,8 @@ let byId = new Map(data.champions.map((c) => [c.id, c]));
 const lcu = new LcuClient({ lockfile: args.lockfile });
 const forcedBracket = normalizeBracket(args.tier);
 const tierContexts = new Map();
+const rankMatchupPacks = new Map();
+const rankMatchupRuns = new Map();
 const ROLES = new Set(['top', 'jungle', 'middle', 'bottom', 'support']);
 let lastInChampSelect = false;
 let dataRefresh = { status: 'idle', startedAt: null, finishedAt: null, error: null };
@@ -49,7 +52,7 @@ function normalizeBracket(value) {
   return data.brackets?.[key] ? key : null;
 }
 
-/** Vue de données pour un palier : mêmes champions/matchups, lanes du palier. */
+/** Vue de données pour un palier : lanes du palier + pack de matchups du palier si dispo. */
 function tierContext(bracket) {
   const key = data.brackets?.[bracket]
     ? bracket
@@ -64,7 +67,25 @@ function tierContext(bracket) {
     lane,
     { ...info, avgWr: bracketAvg },
   ]));
-  const view = { ...data, champions, bracket: key, avgWr: bracketAvg, lanes: laneMeta };
+  const pack = rankMatchupPacks.get(key);
+  const packReady = Boolean(pack && pack.patch === data.patch);
+  const run = rankMatchupRuns.get(key);
+  const matchupStatus = packReady ? 'ready' : run?.status === 'building' ? 'building' : 'fallback';
+  const matchupBracket = packReady ? key : (data.matchupBracket || 'emerald_plus');
+  const matchupBracketLabel = packReady
+    ? (BRACKET_LABELS[key] || key)
+    : (BRACKET_LABELS[data.matchupBracket || 'emerald_plus'] || 'Émeraude+');
+  const view = {
+    ...data,
+    champions,
+    bracket: key,
+    avgWr: bracketAvg,
+    lanes: laneMeta,
+    matchups: packReady ? pack.matchups : data.matchups,
+    matchupBracket,
+    matchupBracketLabel,
+    matchupStatus,
+  };
   const context = {
     bracket: key,
     label: BRACKET_LABELS[key] || key,
@@ -80,12 +101,96 @@ function tierContext(bracket) {
       bracket: key,
       bracketLabel: BRACKET_LABELS[key] || key,
       avgWr: bracketAvg,
-      matchupBracket: data.matchupBracket || 'emerald_plus',
-      matchupBracketLabel: BRACKET_LABELS[data.matchupBracket || 'emerald_plus'] || 'Émeraude+',
+      matchupBracket,
+      matchupBracketLabel,
+      matchupStatus,
     },
   };
   tierContexts.set(key, context);
   return context;
+}
+
+function rankMatchupPath(bracket) {
+  return path.join(RANK_MATCHUP_DIR, `${bracket}.json`);
+}
+
+function readRankMatchupPack(bracket) {
+  const file = rankMatchupPath(bracket);
+  if (!fs.existsSync(file)) return null;
+  try {
+    const pack = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!pack || pack.schema !== 1 || pack.patch !== data.patch || !pack.matchups) return null;
+    return pack;
+  } catch {
+    return null;
+  }
+}
+
+function mergeRankMatchups(base, pack) {
+  const merged = {};
+  for (const [championId, lanes] of Object.entries(base || {})) {
+    merged[championId] = {};
+    for (const [lane, entry] of Object.entries(lanes || {})) merged[championId][lane] = { ...entry };
+  }
+  for (const [championId, lanes] of Object.entries(pack || {})) {
+    merged[championId] ||= {};
+    for (const [lane, entry] of Object.entries(lanes || {})) {
+      merged[championId][lane] = { ...(merged[championId][lane] || {}), ...entry };
+    }
+  }
+  return merged;
+}
+
+function useRankMatchupPack(bracket) {
+  const pack = readRankMatchupPack(bracket);
+  if (!pack) return false;
+  pack.matchups = mergeRankMatchups(data.matchups, pack.matchups);
+  rankMatchupPacks.set(bracket, pack);
+  rankMatchupRuns.set(bracket, { status: 'ready', startedAt: Date.now(), error: null });
+  tierContexts.clear();
+  return true;
+}
+
+function ensureRankMatchups(bracket) {
+  const key = data.brackets?.[bracket] ? bracket : 'emerald_plus';
+  if (rankMatchupPacks.get(key)?.patch === data.patch) return rankMatchupRuns.get(key);
+  const active = rankMatchupRuns.get(key);
+  if (active?.status === 'building') return active;
+  const fileExists = fs.existsSync(rankMatchupPath(key));
+  if (useRankMatchupPack(key)) return rankMatchupRuns.get(key);
+  if (active?.status === 'failed') return active;
+
+  const run = { status: 'building', startedAt: Date.now(), error: null };
+  rankMatchupRuns.set(key, run);
+  const builder = path.join(ROOT, 'scripts', 'build-matchups.mjs');
+  if (!fs.existsSync(builder)) {
+    run.status = 'failed';
+    run.error = 'builder absent';
+    return run;
+  }
+  const builderArgs = [builder, `--bracket=${key}`];
+  if (fileExists) builderArgs.push('--fresh');
+  const child = spawn(process.execPath, builderArgs, {
+    cwd: ROOT,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.on('error', (error) => {
+    run.status = 'failed';
+    run.error = error.message;
+  });
+  child.on('exit', (code) => {
+    if (code === 0 && useRankMatchupPack(key)) {
+      run.status = 'ready';
+      run.error = null;
+      console.log(`[matchups] pack ${key} prêt`);
+    } else {
+      run.status = 'failed';
+      run.error = code ? `builder code ${code}` : 'pack invalide';
+      console.warn(`[matchups] pack ${key} indisponible (${run.error})`);
+    }
+  });
+  return run;
 }
 
 function rankPayload(rank, context) {
@@ -229,6 +334,8 @@ async function installUpdate({ dry = false } = {}) {
   }).unref();
   return { ok: true, mode: 'installer', bytes: bytes.length };
 }
+
+for (const bracket of Object.keys(data.brackets || {})) useRankMatchupPack(bracket);
 
 async function refreshLatestPatch(force = false) {
   if (!force && latestPatch.value && Date.now() - latestPatch.at < 6 * 3600_000) {
@@ -498,6 +605,7 @@ async function buildState({ demo, demoElapsedMs = 0, roleOverride = null, enemyR
 
   const rank = await lcu.getRank(enteredChampSelect);
   const bracket = forcedBracket || (rank ? bracketForRank(rank) : (data.defaultBracket || 'emerald_plus'));
+  ensureRankMatchups(bracket);
   const context = tierContext(bracket);
   const gameflow = await lcu.getGameflowPhase();
   const clientVersion = await lcu.getGameVersion();

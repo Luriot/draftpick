@@ -467,14 +467,17 @@ client (LCU) ──▶ version du client ──▶ comparaison avec data.patch
           <tbody>
             <tr><td>Riot Data Dragon</td><td>Noms, tags, clés d’images.</td></tr>
             <tr><td>CommunityDragon 16.23</td><td>Classes, type de dégâts, <code>playstyleInfo</code>.</td></tr>
-            <tr><td>Lolalytics par palier</td><td>WR/pick/ban/tier par lane (Fer → Challenger) + matchups Émeraude+.</td></tr>
+            <tr><td>Lolalytics par palier</td><td>WR/pick/ban/tier par lane (Fer → Challenger) + matchups par palier.</td></tr>
             <tr><td>LCU local</td><td>Draft live, rang solo, possessions, portraits.</td></tr>
           </tbody>
         </table>
       </div>
       <p>Le serveur lit ton rang solo via le LCU, puis sélectionne le palier de stats
-      correspondant. Non classé ou rang indisponible → <b>Émeraude+</b>.
-      Les matchups restent basés sur Émeraude+ ; le pied de page l’indique.
+      correspondant, y compris pour les matchups. Les packs <b>Or</b> et
+      <b>Platine</b> sont préchargés ; les autres paliers sont construits à la
+      demande dès la détection du joueur, avec fallback <b>Émeraude+</b> et statut
+      dans le pied de page tant que le pack n’est pas prêt. Non classé ou rang
+      indisponible → <b>Émeraude+</b>.
       Si le patch du snapshot ne correspond plus au client (ou au dernier patch
       Data Dragon quand le client est fermé), une barre propose de lancer
       <code>build-data</code>, puis recharge le fichier à chaud. Le build prend
@@ -531,12 +534,12 @@ client (LCU) ──▶ version du client ──▶ comparaison avec data.patch
 
     <section id="limits">
       <h2><span class="num">10</span> Vérifié & limites</h2>
-      <div class="callout good"><b>Vérifié :</b> client LCU réel détecté et rang lu en direct (Lurio#2050, Platine II, 64 LP) ; lockfile, summoner, icônes et endpoints ; simulation complète ; patch obsolète détecté et rafraîchissement complet testé (snapshot 16.22 → 16.23, rebuild + rechargement à chaud) ; inférence des rôles adverses et override manuel testés ; sélecteur de rôle joueur testé sur une démo sans rôle ; interface testée dans le navigateur ; <code>npm test</code> → 34/34.</div>
+      <div class="callout good"><b>Vérifié :</b> client LCU réel détecté et rang lu en direct (Lurio#2050, Platine II, 64 LP) ; lockfile, summoner, icônes et endpoints ; simulation complète ; patch obsolète détecté et rafraîchissement complet testé (snapshot 16.22 → 16.23, rebuild + rechargement à chaud) ; inférence des rôles adverses et override manuel testés ; sélecteur de rôle joueur testé sur une démo sans rôle ; interface testée dans le navigateur ; <code>npm test</code> → 36/36.</div>
       <div class="callout warn"><b>Non vérifié :</b> une vraie champ select (le client était en partie/salon pendant les tests), et l’installation NSIS fraîche. Les parsings rang/patch, le rafraîchissement, l’inférence des rôles (démo), le sélecteur de rôle et le pipeline draft sont testés ; la champ select réelle reste à valider.</div>
       <h3>Limites connues</h3>
       <ul>
         <li>Les stats ne se mettent pas à jour toutes seules : le bouton « Mettre à jour » lance le build (~40 s, Internet) ; l’ancien snapshot est conservé en cas d’échec.</li>
-        <li>Winrates/pick/ban/tier selon ton palier solo, mais matchups encore basés sur Émeraude+.</li>
+        <li>Winrates/pick/ban/tier et matchups selon ton palier solo. Les packs Or et Platine sont préchargés ; les autres paliers sont construits en arrière-plan à la détection du joueur, avec fallback Émeraude+ en attendant.</li>
         <li>Stats Lolalytics globales, sans filtre de région (cible EUW pour l’instant).</li>
         <li>Rang rafraîchi à l’entrée en champ select, sinon caché 5 min ; <code>--tier</code> permet de forcer un palier.</li>
         <li>Les rôles adverses et la barre de win sont des estimations ; le rôle est corrigeable, la barre ne l’est pas.</li>

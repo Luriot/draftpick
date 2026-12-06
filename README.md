@@ -119,9 +119,12 @@ Le fichier `data/meta.json` est un **snapshot** livré avec le projet : patch
 ~20 000 matchups (échantillons ≥ 75 games).
 
 Le serveur lit ton **rang solo/duo** via le LCU et sélectionne le palier
-correspondant pour les winrates/pick/ban/tier. Non classé ou rang indisponible
-→ repli sur **Émeraude+**. Les **deltas de matchup** restent ceux d'Émeraude+
-(volume de données) ; c'est indiqué dans le pied de page.
+correspondant pour les winrates/pick/ban/tier **et les deltas de matchup**.
+Les packs de matchups **Or** et **Platine** sont livrés avec le snapshot ; les
+autres paliers sont construits à la demande dans `data/rank-matchups/` dès que
+le joueur est détecté, pendant l’attente. Tant qu’un pack n’est pas prêt, le
+pied de page indique le fallback **Émeraude+**. Non classé ou rang indisponible
+→ repli sur **Émeraude+**.
 
 Si le rang n'est pas détecté alors que tu es classé, force le palier :
 `npm start -- --tier gold` (valeurs : `iron`, `bronze`, `silver`, `gold`,
@@ -134,7 +137,7 @@ Sources, toutes sans clé :
 | --- | --- |
 | Riot Data Dragon | noms, tags, images, icônes de secours |
 | CommunityDragon | classes, type de dégâts, profil de jeu |
-| Lolalytics | tier lists par lane et par palier, matchups Émeraude+ |
+| Lolalytics | tier lists et matchups par lane et par palier |
 | LCU (client local) | draft, rang solo, possessions, icônes |
 
 Pour rafraîchir le snapshot :
@@ -226,14 +229,16 @@ proposé au ban, et un malus évite de recommander un top pick que tu veux jouer
 npm test
 ```
 
-34 tests couvrent le moteur, les règles de pool/bans, les matchups, la
+36 tests couvrent le moteur, les règles de pool/bans, les matchups, la
 simulation de démo, l’inférence des rôles adverses, le mapping rang → palier,
 la détection de patch et la comparaison de versions.
 
 ## Limitations connues
 
-- Les winrates/pick/ban/tier suivent ton palier solo, mais les **deltas de
-  matchup** restent basés sur Émeraude+.
+- Les winrates/pick/ban/tier suivent ton palier solo. Les **deltas de matchup**
+  suivent aussi le palier via des packs préchargés pour Or et Platine ; les
+  autres paliers sont construits à la demande dès que le joueur est détecté,
+  avec Émeraude+ en fallback pendant la construction.
 - Les stats Lolalytics sont **globales**, sans filtre de région pour l’instant
   (cible EUW).
 - Le rafraîchissement du snapshot demande Internet et ~40 s ; il est déclenché

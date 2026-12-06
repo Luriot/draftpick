@@ -38,7 +38,7 @@ Un assistant de draft local, sans clé Riot ni overlay, qui combine des stats Lo
 - Bans personnalisés contre la pré-sélection, sans proposer le pré-pick du joueur.
 - Interface DPM-like demandée explicitement : barre compacte, équipes en portraits, barre de probabilité, radar de composition, cartes de picks en bas.
 - Mise à jour app : vérification de version + téléchargement vérifié + lancement de l'installeur (upgrade en place, sans désinstallation manuelle) ; pas d'auto-installation silencieuse dans cette version.
-- HORS PÉRIMÈTRE confirmé : overlay, always-on-top, historique personnel via API Riot, stats par région, matchups par palier (baseline Émeraude+), automatisation pick/ban.
+- HORS PÉRIMÈTRE confirmé : overlay, always-on-top, historique personnel via API Riot, stats par région, automatisation pick/ban.
 
 ## Brand Commitments
 

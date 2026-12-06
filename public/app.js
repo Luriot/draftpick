@@ -365,7 +365,10 @@ function pruneEnemyOverrides(data) {
 function applyChrome(data) {
   const meta = data.data || {};
   const bracket = meta.bracketLabel ? `Méta ${meta.bracketLabel}` : 'Méta';
-  const matchupTier = meta.matchupBracketLabel ? `matchups ${meta.matchupBracketLabel}` : '';
+  const matchupLabel = meta.matchupBracketLabel ? `matchups ${meta.matchupBracketLabel}` : '';
+  const matchupTier = meta.matchupStatus === 'building' && meta.matchupBracketLabel
+    ? `matchups ${meta.matchupBracketLabel} en préparation (Émeraude+ actif)`
+    : matchupLabel;
   els.patchChip.textContent = meta.patch ? `Patch ${meta.patch}` : 'Patch —';
   if (meta.generatedAt) {
     els.patchChip.title = `${bracket}${matchupTier ? ' · ' + matchupTier : ''} · données du ${formatDate(meta.generatedAt)} · ${meta.source || ''}`;
