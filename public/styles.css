@@ -720,3 +720,98 @@ button { cursor: pointer; }
 .topbar .account { display: flex; align-items: center; min-width: 0; }
 .topbar .account-text { min-width: 0; }
 .fighter-art, .pick-art { background-size: cover; background-position: center 18%; }
+
+/* Lisibilité cible fenêtre 1200×720 */
+.topbar { min-height: 45px; }
+.top-version { font-size: 11px; }
+.top-action, .top-link { font-size: 12px; }
+.top-action #railDataState { font-size: 10px; }
+.top-conn { font-size: 10px; }
+.topbar .avatar { width: 27px; height: 27px; font-size: 11px; }
+.topbar .account-text b { font-size: 11px; }
+.topbar .account-text small { font-size: 9.5px; }
+#patchChip { font-size: 10.5px; }
+.board-head { min-height: 20px; gap: 6px; }
+.board-title { font-size: 11px; }
+.board-count { font-size: 10.5px; }
+.ban-icon { width: 20px; height: 20px; }
+.ban-icon::after { left: 8px; height: 24px; }
+.board-cards { gap: 4px; }
+.fighter-card { height: 118px; }
+.fighter-role-badge { font-size: 9.5px; padding: 1px 4px; }
+.fighter-tier { font-size: 11px; }
+.fighter-name { font-size: 12px; }
+.fighter-sub { font-size: 9.5px; }
+.fighter-card.has-role-select .fighter-info { bottom: 22px; }
+.enemy-role-control { height: 20px; }
+.enemy-role-control select { font-size: 10.5px; }
+.win-title { font-size: 9.5px; }
+.win-note { font-size: 10.5px; }
+.win-value { font-size: 24px; }
+.analysisboard { min-height: 170px; }
+.panel-title { font-size: 10.5px; }
+.radar-legend { font-size: 10px; }
+.radar-axis { font-size: 8px; }
+.detail-name { font-size: 18px; }
+.detail-meta { font-size: 11px; }
+.detail-score small { font-size: 9px; }
+.detail-reason { font-size: 11.5px; }
+.component-label { font-size: 10px; }
+.component-value { font-size: 11px; }
+.locked-note { font-size: 11px; }
+.comp-label { font-size: 10px; }
+.comp-items, .comp-none { font-size: 11px; }
+.damage-team-head, .damage-values { font-size: 9.5px; }
+.shelf-title h2 { font-size: 16px; }
+.prepick-line { font-size: 10.5px; }
+.tab { font-size: 11.5px; }
+.tab-count { font-size: 10px; }
+.text-button { font-size: 11.5px; }
+.pick-tier { font-size: 12px; }
+.pick-eff { font-size: 16px; }
+.pick-eff small { font-size: 9px; }
+.pick-name { font-size: 12px; }
+.pick-role { font-size: 10.5px; }
+.pick-card .pick-info { padding-bottom: 2px; }
+.picker-sub { font-size: 11px; }
+.picker-main b { font-size: 12px; }
+.picker-main small { font-size: 10.5px; }
+.picker-rank { font-size: 10px; }
+.picker-tag { font-size: 9px; }
+.picker-score { font-size: 16px; }
+.picker-foot { font-size: 10.5px; }
+.legal { font-size: 10.5px; }
+.demo-progress { font-size: 10.5px; }
+.turnbar p { font-size: 11.5px; }
+.turn-side small { font-size: 10.5px; }
+.phase-label { font-size: 11px; }
+@media (max-height: 740px) {
+  .main { padding-top: 7px; }
+  .turnbar { padding-bottom: 7px; }
+  .draft { gap: 6px; }
+  .fighter-card { height: 114px; }
+  .analysisboard { min-height: 164px; }
+}
+
+/* Dernière passe lisibilité — 1200×720 */
+.fighter-sub { font-size: 10.5px; }
+.fighter-role-badge { font-size: 10px; }
+.fighter-tier { font-size: 11px; }
+.enemy-role-control select { font-size: 10.5px; }
+.board-bans { gap: 3px; }
+.board-bans-label { color: var(--dim); font-size: 10.5px; margin-right: 1px; }
+.ban-icon { width: 21px; height: 21px; }
+.ban-icon::after { left: 8px; height: 25px; }
+.radar-axis { font-size: 9px; }
+.win-title { font-size: 10px; }
+.win-note { font-size: 11px; }
+.detail-score small { font-size: 9.5px; }
+.component-label { font-size: 10.5px; }
+.damage-team-head, .damage-values { font-size: 10px; }
+.prepick-line { font-size: 11px; }
+.legal { font-size: 11px; }
+.top-conn { font-size: 10.5px; }
+.topbar .account-text small { font-size: 10px; }
+.analysisboard { min-height: 210px; }
+
+.analysisboard { min-height: 210px; }

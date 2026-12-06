@@ -377,7 +377,7 @@ function applyChrome(data) {
     ? `Patch ${meta.patch}${meta.bracketLabel ? ' · ' + meta.bracketLabel : ''}`
     : '—';
   els.sourceLine.textContent = meta.patch
-    ? `${bracket}${matchupTier ? ' · ' + matchupTier : ''} · ${meta.source || 'snapshot'} · données du ${formatDate(meta.generatedAt)}`
+    ? `${bracket}${matchupTier ? ' · ' + matchupTier : ''} · ${shortSource(meta.source)} · ${formatDate(meta.generatedAt)}`
     : 'Données indisponibles';
   els.railStateDot.className = 'rail-state-dot '
     + (data.demo ? 'is-demo' : data.connected ? 'is-online' : 'is-offline');
@@ -596,6 +596,7 @@ function teamBoardHTML(side, data) {
       <span class="board-title">${isAlly ? 'Votre équipe' : 'Adversaire'}</span>
       <span class="board-count">${locked}/5</span>
       <div class="board-bans" aria-label="${isAlly ? 'Vos bans' : 'Bans adverses'}">
+        <span class="board-bans-label">Bans</span>
         ${bans.map((ban) => `<span class="ban-icon" title="Ban ${esc(ban.name)}">
           <img src="/api/icon/${Number(ban.id)}" alt="" loading="lazy">
         </span>`).join('')}
@@ -1078,6 +1079,13 @@ async function openReleasePage() {
 }
 
 // ------------------------------------------------------------------ helpers
+
+function shortSource(source) {
+  return String(source || 'snapshot')
+    .replace('Riot Data Dragon', 'DDragon')
+    .replace('CommunityDragon', 'CDragon')
+    .replaceAll(' · ', ' / ');
+}
 
 function formatPercent(value) {
   return Number(value).toFixed(1).replace('.', ',');
