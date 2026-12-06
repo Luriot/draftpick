@@ -572,6 +572,10 @@ function normalizeSession(session) {
   const timer = session.timer || {};
   const remaining = Math.max(0, timer.adjustedTimeLeftInPhase ?? 0);
   const actionable = timer.phase === 'BAN_PHASE' || timer.phase === 'PICK_PHASE';
+  const activePicks = active.filter((action) => action.type === 'pick');
+  const actionKey = timer.phase === 'PICK_PHASE'
+    ? activePicks.map((action) => `${action.actorCellId}:${action.type}`).sort().join('|')
+    : String(timer.phase || '');
 
   return {
     myRole: me?.role || null,
@@ -583,6 +587,7 @@ function normalizeSession(session) {
       enemies: (session.bans?.theirTeamBans || []).filter((id) => id > 0),
     },
     phase: timer.phase || 'PLANNING',
+    actionKey,
     remainingMs: remaining,
     totalMs: timer.totalTimeInPhase || 0,
     myActionType: actionable ? myActive?.type || null : null,
@@ -663,6 +668,7 @@ function composeDraftState({ demo, connected, summoner, gameflow, draft, owned, 
       label: PHASE_LABELS[draft.phase] || draft.phase,
       remainingMs: draft.remainingMs,
       totalMs: draft.totalMs,
+      actionKey: draft.actionKey || null,
       myTurn: draft.myTurn,
       myActionType: draft.myActionType,
       serverNow: Date.now(),

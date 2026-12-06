@@ -23,6 +23,7 @@ const ui = {
   selected: { picks: null, bans: null },
   turnKey: null,
   phaseId: null,
+  clockKey: null,
   viewKey: null,
   deadline: 0,
   totalMs: 1,
@@ -204,6 +205,7 @@ function setDemo(on) {
   ui.activeTab = 'picks';
   ui.turnKey = null;
   ui.phaseId = null;
+  ui.clockKey = null;
   ui.viewKey = null;
   ui.raw = null;
   syncDemoButton();
@@ -223,6 +225,7 @@ function resetDemo() {
   ui.activeTab = 'picks';
   ui.turnKey = null;
   ui.phaseId = null;
+  ui.clockKey = null;
   ui.viewKey = null;
   ui.rendered = false;
   const url = new URL(location.href);
@@ -295,11 +298,6 @@ function applyState(data) {
   updateRolePicker(data);
   updateDemoProgress(data);
   updateTurnbar(data);
-  if (data.inDraft && data.phase) setDeadline(data.phase.remainingMs ?? 0, data.phase.totalMs ?? 0);
-  else {
-    ui.deadline = 0;
-    updateClock();
-  }
 
   const turnKey = data.inDraft ? `${data.phase.id}|${data.phase.myTurn}|${data.phase.myActionType}` : 'waiting';
   const newTurn = turnKey !== ui.turnKey;
@@ -307,6 +305,14 @@ function applyState(data) {
   const phaseId = data.inDraft ? data.phase.id : null;
   const phaseChanged = phaseId !== ui.phaseId;
   ui.phaseId = phaseId;
+  const clockKey = data.inDraft && data.phase ? `${data.phase.id}|${data.phase.actionKey || ''}` : null;
+  const clockChanged = clockKey !== ui.clockKey;
+  ui.clockKey = clockKey;
+  if (data.inDraft && data.phase) setDeadline(data.phase.remainingMs ?? 0, data.phase.totalMs ?? 0, clockChanged);
+  else {
+    ui.deadline = 0;
+    updateClock();
+  }
 
   if (data.inDraft) {
     if (newTurn && data.phase.myTurn) {
@@ -487,7 +493,7 @@ function showDraft() {
 
 // ------------------------------------------------------------------ horloge
 
-function setDeadline(remainingMs, totalMs) {
+function setDeadline(remainingMs, totalMs, forceReset = false) {
   if (!remainingMs) {
     ui.deadline = 0;
     updateClock();
@@ -495,8 +501,11 @@ function setDeadline(remainingMs, totalMs) {
   }
   const left = Math.max(0, remainingMs);
   const localLeft = ui.deadline ? Math.max(0, ui.deadline - Date.now()) : null;
-  const isNewTurn = localLeft == null || left > localLeft + 1500 || left < localLeft - 2500;
-  if (isNewTurn) {
+  // Le LCU peut faire varier adjustedTimeLeftInPhase de ~1 s. On ne resynchronise
+  // que sur une nouvelle action (forceReset / clockKey) ou un vrai saut d'horloge,
+  // jamais sur le jitter 29↔30 : le compte à rebours local reste monotone.
+  const jumped = localLeft == null || forceReset || left > localLeft + 3000 || left < localLeft - 2500;
+  if (jumped) {
     ui.deadline = Date.now() + left;
     ui.totalMs = Math.max(totalMs || 0, left, 1);
   }

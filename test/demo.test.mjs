@@ -99,6 +99,17 @@ test('la démo se termine avec 10 picks, 10 bans et aucune collisions', () => {
   assert.deepEqual(capped.session.myTeam, session.myTeam);
 });
 
+test('le timer de démo correspond à la durée réelle de l action', () => {
+  const pick = DEMO_PICKS[1];
+  const atStart = buildDemoSession(pick.start).session.timer;
+  assert.equal(atStart.totalTimeInPhase, pick.end - pick.start);
+  assert.equal(atStart.adjustedTimeLeftInPhase, pick.end - pick.start);
+  const later = buildDemoSession(pick.start + 1_000).session.timer;
+  assert.equal(later.adjustedTimeLeftInPhase, pick.end - pick.start - 1_000);
+  const ban = buildDemoSession(6_000).session.timer;
+  assert.equal(ban.totalTimeInPhase, 7_000);
+});
+
 test('les listes de picks/bans exportées correspondent aux ids attendus', () => {
   assert.equal(DEMO_PICKS.length, 10);
   assert.equal(DEMO_BANS.length, 10);

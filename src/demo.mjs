@@ -31,8 +31,6 @@ const PLANNING_MS = 5_000;
 const BAN_START = PLANNING_MS;
 const BAN_END = 12_000;
 const PICK_START = BAN_END;
-const BAN_PHASE_TIMER = 30_000;
-const PICK_TIMER = 30_000;
 const FINALIZATION_MS = 8_000;
 
 const ROLES = {
@@ -72,10 +70,10 @@ const BANS = [
   { cellId: 9, championId: 799, at: 10_400 },// Ambessa
 ];
 
-const DEFAULT_TURN_MS = 4_700;   // 4,2 s de hover + 0,5 s de battement
-const MY_TURN_MS = 10_500;       // le joueur local a plus de temps pour lire
-const DEFAULT_LOCK_MS = 4_200;
-const MY_LOCK_MS = 10_000;
+const DEFAULT_TURN_MS = 5_000;   // 4,5 s de hover + 0,5 s de battement
+const MY_TURN_MS = 10_000;       // le joueur local a plus de temps pour lire
+const DEFAULT_LOCK_MS = 4_500;
+const MY_LOCK_MS = 9_500;
 
 /**
  * Ordre standard solo/duo : B1 R1 R2 B2 B3 R3 R4 B4 B5 R5.
@@ -218,11 +216,11 @@ function timerAt(t, phase) {
     return { remaining: Math.max(0, BAN_START - t), total: PLANNING_MS };
   }
   if (phase === 'BAN_PHASE') {
-    return { remaining: Math.max(0, BAN_PHASE_TIMER - (t - BAN_START)), total: BAN_PHASE_TIMER };
+    return { remaining: Math.max(0, BAN_END - t), total: BAN_END - BAN_START };
   }
   if (phase === 'PICK_PHASE') {
     const turn = PICK_TURNS.find((item) => t >= item.start && t < item.end) || PICK_TURNS[PICK_TURNS.length - 1];
-    return { remaining: Math.max(0, PICK_TIMER - (t - turn.start)), total: PICK_TIMER };
+    return { remaining: Math.max(0, turn.end - t), total: turn.end - turn.start };
   }
   return { remaining: Math.max(0, DEMO_DURATION - t), total: FINALIZATION_MS };
 }

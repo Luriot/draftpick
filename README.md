@@ -226,7 +226,7 @@ proposé au ban, et un malus évite de recommander un top pick que tu veux jouer
 npm test
 ```
 
-32 tests couvrent le moteur, les règles de pool/bans, les matchups, la
+34 tests couvrent le moteur, les règles de pool/bans, les matchups, la
 simulation de démo, l’inférence des rôles adverses, le mapping rang → palier,
 la détection de patch et la comparaison de versions.
 
