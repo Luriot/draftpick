@@ -14,7 +14,9 @@ Pas de clé Riot, pas de dépendance npm, pas d'automatisation de pick/ban.
 ## Télécharger
 
 Les installeurs Windows sont publiés dans les
-[Releases GitHub](https://github.com/Luriot/draftpick/releases).
+[Releases GitHub](https://github.com/Luriot/draftpick/releases). Seul
+l'installeur est distribué : l'exécutable portable se construit depuis le dépôt
+avec `npm run app:build`.
 
 Prérequis : **Node.js 20+** et WebView2. L'installeur n'est pas signé :
 SmartScreen peut afficher « Éditeur inconnu » (voir la section desktop).
