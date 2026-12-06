@@ -4,8 +4,8 @@
 
 Assistant de draft **League of Legends** qui tourne en local : il lit la sélection
 de champions depuis le client (API locale LCU, **en lecture seule**) et classe les
-meilleurs picks pour votre rôle à partir de votre équipe, de l'équipe adverse,
-de la méta et de votre maîtrise du compte.
+meilleurs picks pour votre rôle à partir des deux compos, de la méta de votre
+palier et des rôles adverses devinés.
 
 Pas de clé Riot, pas de dépendance npm, pas d'automatisation de pick/ban.
 
@@ -63,9 +63,8 @@ npm run app:bundle  # installateur NSIS + ressources
 - Pour construire l’app : Rust stable + Visual Studio Build Tools (C++). WebView2
   est requis à l’exécution.
 - L’exécutable lancé depuis le dépôt utilise les fichiers du projet ; la version
-  `app:bundle` embarque `server.mjs`, `src/`, `data/` et `public/` en ressources.
-
-![Fenêtre desktop DraftPick](docs/tauri-window.png)
+  `app:bundle` embarque `server.mjs`, `src/`, `data/`, `public/`, `scripts/` et
+  `package.json` en ressources.
 
 **Empreinte mesurée sur ce poste** : exécutable 8,9 Mo, installeur NSIS 2,5 Mo.
 L’app fait ~25 Mo, le serveur Node ~90 Mo, et les processus WebView2 ~300 Mo.
@@ -75,20 +74,24 @@ faudrait réécrire l’interface en natif.
 
 ## Ce que l'interface affiche
 
-- **Votre équipe / l'équipe adverse** : rôles, picks verrouillés, hovers, bans.
-- **Recommandations** : le top 6 du rôle assigné, avec un score d’efficacité
-  /100 décomposé en **méta**, **matchup de lane**, **besoin de compo** et
-  **maîtrise**. Chaque score est accompagné de raisons lisibles.
-- **Tous les picks** : le bouton `Tous (N)` ouvre la liste complète des champions
-  disponibles pour le rôle, avec leur pourcentage d’efficacité ; recherche et
-  clic pour comparer.
-- **Pré-sélection** : le champion que vous hover dans le client est évalué à part
-  (rang et efficacité), même s’il n’est pas dans le top 6.
-- **Picks comparés** : cliquez une autre option pour la mettre en avant.
+- **Deck de draft DPM-like** : rail de navigation, deux équipes en portraits,
+  barre d’estimation de composition, radar et shelf de picks en bas.
+- **Votre équipe / l'équipe adverse** : rôles, picks, hovers, bans. Les rôles
+  adverses sont **devinés** à partir des distributions de lanes, recalculés à
+  chaque nouveau pick, et **ajustables à la main** par le sélecteur sous le
+  portrait (Auto ou rôle forcé).
+- **Recommandations** : 8 picks du rôle avec leur efficacité /100 et, au clic,
+  les raisons et le détail **méta / matchup / équipe**. La **maîtrise ne pèse
+  plus dans le classement**.
+- **Tous les picks** : le bouton `Tous (N)` ouvre la liste complète avec
+  recherche et comparaison.
+- **Pré-sélection** : le hover du client est évalué séparément (rang et
+  efficacité) ; après verrouillage, la shelf reste consultable pour comparer.
 - L’efficacité est un **score composite /100**, pas un winrate. Le winrate de
-  lane reste affiché séparément sous le nom du champion.
-- **Profil des compos** : part de dégâts AP/AD, frontline, engage/CC, dégâts,
-  utilité ; besoins à combler et menaces à anticiper.
+  lane reste affiché séparément.
+- **Barre de win** : une estimation heuristique de composition (WR de lane +
+  équilibre de compo), clairement étiquetée « estimation », pas une prédiction.
+- **Radar** : frontline, engage, dégâts, utilité et mobilité des deux compos.
 - **Bans** : cibles prioritaires quand l'adversaire a encore des rôles ouverts.
 - **Démo** : une simulation complète de champ select — préparation, bans
   simultanés, 10 picks dans l’ordre, finalisation — avec de vraies stats et le
@@ -97,9 +100,12 @@ faudrait réécrire l’interface en natif.
   ce qui montre l’évaluation de pré-sélection en direct. La démo simule un
   compte **Or II** et utilise donc les stats Or. Accessible via `Démo` ou
   `?demo=1` (aucun draft réel nécessaire).
-- **Fraîcheur des stats** : si le snapshot ne correspond plus au client ou au
-  dernier patch public, une barre l’indique et propose de reconstruire les
-  données en un clic. Le serveur recharge ensuite le fichier sans redémarrage.
+- **Fraîcheur des stats** : l’entrée `Données` du rail signale un patch décalé
+  et permet de reconstruire les données en un clic ; le serveur recharge ensuite
+  le fichier sans redémarrage.
+- **Mise à jour de l’app** : vérification des releases GitHub au démarrage et
+  toutes les heures ; une entrée `Mise à jour` apparaît si une version plus
+  récente existe et ouvre la page de release. Pas d’installation silencieuse.
 - **Rôle manuel** : en blind pick / sans rôle assigné, un sélecteur apparaît
   pour choisir la lane à évaluer ; les recommandations et les bans s’y adaptent.
 
@@ -126,7 +132,7 @@ Sources, toutes sans clé :
 | Riot Data Dragon | noms, tags, images, icônes de secours |
 | CommunityDragon | classes, type de dégâts, profil de jeu |
 | Lolalytics | tier lists par lane et par palier, matchups Émeraude+ |
-| LCU (client local) | draft, rang solo, maîtrise, possessions, icônes |
+| LCU (client local) | draft, rang solo, possessions, icônes |
 
 Pour rafraîchir le snapshot :
 
@@ -140,10 +146,12 @@ Le script refait les requêtes manquantes (cache dans `.cache/`), récupère les
 Les sites de stats peuvent changer leur format : le script échoue proprement et
 conserve les anciennes données.
 
-Le bouton **Mettre à jour** de l’interface lance ce script, puis recharge les
-données à chaud. La détection compare le patch du snapshot au patch du client
-(ou au dernier patch Data Dragon si le client est fermé). Pendant la mise à
-jour, l’ancien snapshot reste utilisé ; en cas d’échec, il est conservé.
+L’entrée **Données** du rail lance ce script, puis recharge les données à chaud.
+La détection compare le patch du snapshot au patch du client (ou au dernier
+patch Data Dragon si le client est fermé). Pendant la mise à jour, l’ancien
+snapshot reste utilisé ; en cas d’échec, il est conservé. Le système ne lance
+pas de rebuild automatiquement sans action : le patch est signalé, le clic
+déclenche la mise à jour.
 
 ### Faut-il une API Riot ?
 
@@ -156,7 +164,7 @@ les données de champions viennent de Data Dragon / CommunityDragon, sans clé.
 Une clé Riot serait utile plus tard pour :
 
 - analyser votre historique de parties et vos winrates par champion ;
-- construire des recommandations vraiment personnelles hors maîtrise ;
+- construire des recommandations vraiment personnelles à partir de votre historique ;
 - remplacer le snapshot Lolalytics par vos propres données agrégées.
 
 Ce n'est pas nécessaire pour la version actuelle.
@@ -181,9 +189,11 @@ Ce n'est pas nécessaire pour la version actuelle.
 ```
 server.mjs             serveur HTTP, pont LCU, assemblage de l'état
 src/lcu.mjs            découverte du lockfile, auth, GET read-only
-src/engine.mjs         scoring des picks/bans et analyse des compos
+src/engine.mjs         scoring des picks/bans, win estimate et analyse des compos
+src/roles.mjs          rôles, libellés et normalisation
+src/enemyRoles.mjs     inférence des rôles adverses + overrides manuels
 src/rank.mjs           rang LCU → palier de stats, libellés, parsing
-src/version.mjs        comparaison de patch client / snapshot
+src/version.mjs        comparaison de patch client / snapshot et versions app
 src/demo.mjs           simulation complète de champ select (mode démo)
 public/                interface (HTML/CSS/JS, zéro framework)
 src-tauri/             coque desktop Tauri 2 + WebView2 (fenêtre classique)
@@ -194,12 +204,14 @@ test/                  tests moteur + simulation (node --test)
 
 ### Comment le score est calculé
 
-Poids par défaut : méta 38 %, matchup 30 %, compo 20 %, maîtrise 12 %. Les poids
-sont redistribués quand une information manque (pas de matchup, pas de maîtrise).
-Un candidat doit être possédé (ou en rotation gratuite), ne pas être déjà pické,
-banni ou hover par un coéquipier, et avoir un minimum de données sur le rôle
-(sauf si vous avez beaucoup de maîtrise dessus). Le matchup de lane est cherché
-dans les deux sens et la confiance dépend de la taille de l'échantillon.
+Poids par défaut : **méta 46 %, matchup 34 %, compo 20 %**. Les poids sont
+redistribués quand une information manque (pas de matchup) ; **la maîtrise n’est
+plus utilisée dans le score ni dans le tri**. Un candidat doit être possédé (ou
+en rotation gratuite), ne pas être déjà pické, banni ou hover par un coéquipier,
+et avoir un minimum de données sur le rôle. Le matchup de lane est cherché dans
+les deux sens et la confiance dépend de la taille de l'échantillon. Les rôles
+adverses devinés servent au matchup et aux bans ; l’estimation de win est une
+heuristique explicitement affichée.
 
 Les bans ne sont proposés que si l'équipe adverse a encore un rôle sans champion.
 Ils ciblent les counters de ta pré-sélection, ton propre pré-pick n'est jamais
@@ -211,8 +223,9 @@ proposé au ban, et un malus évite de recommander un top pick que tu veux jouer
 npm test
 ```
 
-25 tests couvrent le moteur, les règles de pool/bans, les matchups, la
-simulation de démo, le mapping rang → palier et la détection de patch.
+32 tests couvrent le moteur, les règles de pool/bans, les matchups, la
+simulation de démo, l’inférence des rôles adverses, le mapping rang → palier,
+la détection de patch et la comparaison de versions.
 
 ## Limitations connues
 
@@ -221,13 +234,17 @@ simulation de démo, le mapping rang → palier et la détection de patch.
 - Les stats Lolalytics sont **globales**, sans filtre de région pour l’instant
   (cible EUW).
 - Le rafraîchissement du snapshot demande Internet et ~40 s ; il est déclenché
-  par le bouton et conserve l’ancien fichier en cas d’échec.
+  par l’entrée Données et conserve l’ancien fichier en cas d’échec.
 - Le rang est rafraîchi à l’entrée en champ select, sinon mis en cache 5 min ;
-  `--tier` permet de forcer un palier.
+  `--tier` permet de forcer un palier. Vérifié en direct sur un compte Platine.
 - Sans rang détecté (non classé ou endpoint indisponible), les stats utilisées
   sont celles d'Émeraude+.
 - En blind pick, le rôle reste manuel : sans sélection, le classement se fait
   par lane principale.
+- Les rôles adverses et la barre de win sont des estimations ; l’interface
+  permet de corriger un rôle, pas la probabilité.
+- La mise à jour de l’app est une notification + lien vers la release, pas une
+  installation automatique ; l’installeur reste non signé (SmartScreen).
 - L'outil dépend du lockfile : s'il n'est pas trouvé, démarrez le client ou
   passez `--lockfile`.
 - La coque desktop reste une fenêtre classique : pas d’overlay, pas d’always-on-top.

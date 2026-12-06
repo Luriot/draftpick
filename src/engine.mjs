@@ -9,20 +9,15 @@
  * volontairement transparent : chaque point affiché doit pouvoir s'expliquer.
  */
 
-export const ROLE_LABELS = {
-  top: 'TOP',
-  jungle: 'JGL',
-  middle: 'MID',
-  bottom: 'BOT',
-  support: 'SUP',
-};
+import { ROLES, ROLE_LABELS } from './roles.mjs';
+export { ROLE_LABELS } from './roles.mjs';
 
 const TIER_BONUS = {
   'S+': 6, S: 4.5, 'S-': 3, 'A+': 1.5, A: 0, 'A-': -1.5,
   'B+': -3, B: -5, C: -8, D: -10,
 };
 
-const WEIGHTS = { meta: 0.38, match: 0.3, team: 0.2, comfort: 0.12 };
+const WEIGHTS = { meta: 0.46, match: 0.34, team: 0.2 };
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -54,18 +49,15 @@ export function createEngine(data) {
   }
 
   function roleOf(fighter) {
-    if (fighter.role) return fighter.role;
+    const raw = fighter.role === 'utility' ? 'support' : fighter.role;
+    if (ROLES.includes(raw)) return raw;
     const c = champ(fighter.championId);
     return c?.mainLane || 'middle';
   }
 
-  function roleFit(c, role, masteryPoints) {
+  function roleFit(c, role) {
     const lane = laneStats(c, role);
-    if (lane) {
-      const played = lane.games >= 500 && lane.pctLane >= 2.5;
-      return { ok: played || masteryPoints >= 100_000, lane };
-    }
-    return { ok: masteryPoints >= 250_000, lane: null };
+    return { ok: Boolean(lane && lane.games >= 500 && lane.pctLane >= 2.5), lane };
   }
 
   function metaScore(c, role, lane) {
@@ -79,12 +71,6 @@ export function createEngine(data) {
       score: clamp(50 + wrDelta + bonus + presence, 5, 95),
       lane,
     };
-  }
-
-  function comfortScore(points) {
-    if (!points) return 30;
-    const norm = clamp(Math.log10(points + 1) / 6, 0, 1); // 1M ≈ 1
-    return 35 + 65 * norm;
   }
 
   function teamProfile(fighters) {
@@ -206,7 +192,7 @@ export function createEngine(data) {
     return { score: clamp(score, 0, 95), notes };
   }
 
-  function pickReasons(c, lane, matchupLines, teamNotes, comfort) {
+  function pickReasons(c, lane, matchupLines, teamNotes) {
     const out = [];
     const best = matchupLines.filter((m) => m.d > 0.5).sort((a, b) => b.d - a.d)[0];
     const worst = matchupLines.filter((m) => m.d < -0.6).sort((a, b) => a.d - b.d)[0];
@@ -217,9 +203,6 @@ export function createEngine(data) {
       });
     }
     for (const n of teamNotes) out.push(n);
-    if (comfort.points > 0) {
-      out.push({ tone: 'good', text: `Votre maîtrise : ${formatPoints(comfort.points)} pts` });
-    }
     if (worst) {
       out.push({
         tone: 'bad',
@@ -234,7 +217,7 @@ export function createEngine(data) {
 
   // ------------------------------------------------------------ picks
 
-  function recommendPicks({ draft, mastery = {}, pool = null, limit = 6 }) {
+  function recommendPicks({ draft, pool = null, limit = 6 }) {
     const all = pool ? new Set(pool.map(Number)) : null;
     const used = new Set();
     for (const f of [...(draft.allies || []), ...(draft.enemies || [])]) {
@@ -259,14 +242,12 @@ export function createEngine(data) {
       if (used.has(c.id)) continue;
       if (all && !all.has(c.id)) continue;
 
-      const points = mastery[c.id]?.points || 0;
       const role = myRole || c.mainLane;
-      const fit = roleFit(c, role, points);
+      const fit = roleFit(c, role);
       if (!fit.ok) continue;
 
       const lane = fit.lane;
       const meta = metaScore(c, role, lane);
-      const comfort = { points, level: mastery[c.id]?.level || 0, score: comfortScore(points) };
 
       const matchupLines = [];
       if (enemyLaner) {
@@ -297,21 +278,17 @@ export function createEngine(data) {
       const weights = { ...WEIGHTS };
       if (!matchupLines.length) {
         weights.match = 0;
-        weights.meta += 0.18;
+        weights.meta += 0.22;
         weights.team += 0.12;
       }
-      if (!mastery || Object.keys(mastery).length === 0) {
-        weights.comfort = 0;
-      }
       // renormalisation
-      const sum = weights.meta + weights.match + weights.team + weights.comfort;
+      const sum = weights.meta + weights.match + weights.team;
       for (const k of Object.keys(weights)) weights[k] /= sum;
 
       const total =
         meta.score * weights.meta +
         matchScore * weights.match +
-        teamRes.score * weights.team +
-        comfort.score * weights.comfort;
+        teamRes.score * weights.team;
 
       const laneForDisplay = lane ? { ...lane, role } : null;
       candidates.push({
@@ -331,21 +308,19 @@ export function createEngine(data) {
           meta: round1(meta.score),
           matchup: round1(matchScore),
           team: round1(teamRes.score),
-          mastery: round1(comfort.score),
         },
         tierLabel: lane?.tierLabel || '',
         winRate: lane?.wr ?? null,
         pickRate: lane?.pr ?? null,
         banRate: lane?.br ?? null,
         games: lane?.games ?? 0,
-        masteryPoints: points,
         matchupLines: matchupLines.map((m) => ({ name: m.name, d: round1(m.d), n: m.n })),
-        reasons: pickReasons(c, laneForDisplay, matchupLines, teamRes.notes, comfort),
+        reasons: pickReasons(c, laneForDisplay, matchupLines, teamRes.notes),
         warnings: matchupLines.filter((m) => m.d <= -1.5).map((m) => `Faible contre ${m.name} (${formatDelta(m.d)})`),
       });
     }
 
-    candidates.sort((a, b) => b.score - a.score || b.masteryPoints - a.masteryPoints || a.name.localeCompare(b.name));
+    candidates.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
     return candidates.slice(0, limit);
   }
 
@@ -362,13 +337,14 @@ export function createEngine(data) {
       if (id) used.add(Number(id));
     }
 
-    // Un ban ne sert à rien si le rôle adverse correspondant est déjà verrouillé.
-    const enemyOpenRoles = [...new Set(
+    // Un ban ne sert à rien si tous les rôles adverses sont déjà verrouillés.
+    const usedEnemyRoles = new Set(
       (draft.enemies || [])
-        .filter((enemy) => !enemy.championId)
+        .filter((enemy) => enemy.championId)
         .map((enemy) => roleOf(enemy))
-        .filter(Boolean),
-    )];
+        .filter((role) => ROLES.includes(role)),
+    );
+    const enemyOpenRoles = ROLES.filter((role) => !usedEnemyRoles.has(role));
     if (!enemyOpenRoles.length) return [];
 
     const me = (draft.allies || []).find((f) => f.isMe);
@@ -482,28 +458,82 @@ export function createEngine(data) {
     return { allies: allyProfile, enemies: enemyProfile, needs: needsLabels, threats };
   }
 
-  function analyzeDraft({ draft, mastery = {}, pool = null, limit = 6 }) {
-    const picks = recommendPicks({ draft, mastery, pool, limit });
+  function estimateWin({ draft }) {
+    const allies = draft.allies || [];
+    const enemies = draft.enemies || [];
+    const allyProfile = teamProfile(allies);
+    const enemyProfile = teamProfile(enemies);
+
+    function strength(fighters, profile) {
+      let total = 0;
+      let known = 0;
+      for (const fighter of fighters) {
+        if (!fighter.championId) continue;
+        const c = champ(fighter.championId);
+        if (!c) continue;
+        const role = roleOf(fighter);
+        const lane = laneStats(c, role);
+        if (lane) {
+          total += metaScore(c, role, lane).score;
+          known++;
+        }
+      }
+      const m = profile.metrics || {};
+      const balance = ((m.frontline || 0) + (m.engage || 0) + (m.damage || 0) + (m.utility || 0) + (m.mobility || 0)) / 5;
+      return {
+        known,
+        meta: known ? total / known : 50,
+        balance,
+      };
+    }
+
+    let laneEdge = 0;
+    for (const role of ROLES) {
+      const ally = allies.find((fighter) => fighter.championId && roleOf(fighter) === role);
+      const enemy = enemies.find((fighter) => fighter.championId && roleOf(fighter) === role);
+      if (!ally || !enemy) continue;
+      const m = matchup(ally.championId, role, enemy.championId);
+      if (!m) continue;
+      const confidence = clamp(Math.sqrt(m.n / 500), 0.25, 1);
+      laneEdge += m.d * confidence;
+    }
+
+    const blueStrength = strength(allies, allyProfile);
+    const redStrength = strength(enemies, enemyProfile);
+    const diff = (blueStrength.meta - redStrength.meta)
+      + (blueStrength.balance - redStrength.balance) * 0.18
+      + laneEdge * 4.5;
+    const knownTotal = blueStrength.known + redStrength.known;
+    const sample = clamp(knownTotal / 10, 0, 1);
+    const confidence = 0.35 + 0.65 * sample;
+    const raw = 50 + 24 * Math.tanh(diff / 12);
+    const blue = clamp(Math.round(50 + (raw - 50) * confidence), 8, 92);
+    return {
+      blue,
+      red: 100 - blue,
+      reliable: knownTotal >= 8,
+      method: 'heuristic',
+    };
+  }
+
+  function analyzeDraft({ draft, pool = null, limit = 6 }) {
+    const picks = recommendPicks({ draft, pool, limit });
     const myPickIds = picks.slice(0, 3).map((pick) => pick.id);
     return {
       picks,
       bans: recommendBans({ draft, limit: 5, myPickIds }),
       analysis: analyze({ draft }),
+      winEstimate: estimateWin({ draft }),
     };
   }
 
-  return { analyzeDraft, recommendPicks, recommendBans, analyze, matchup, metaScore };
+  return { analyzeDraft, recommendPicks, recommendBans, analyze, estimateWin, matchup, metaScore };
 }
 
 // ------------------------------------------------------------ format
 
 function formatPct(v) { return String(Number(v).toFixed(1)).replace('.', ','); }
 function formatDelta(v) { return `${v > 0 ? '+' : ''}${Number(v).toFixed(1).replace('.', ',')}`; }
-function formatPoints(n) {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace('.', ',')} M`;
-  if (n >= 1000) return `${Math.round(n / 1000)} k`;
-  return String(n);
-}
 function dedupeReasons(list) {
   const seen = new Set();
   return list.filter((r) => {

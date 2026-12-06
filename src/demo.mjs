@@ -27,20 +27,6 @@ export const DEMO_RANK = {
   losses: 31,
 };
 
-export const DEMO_MASTERY = {
-  134: { points: 1_240_000, level: 121 }, // Syndra
-  45: { points: 480_000, level: 84 },    // Veigar
-  711: { points: 210_000, level: 45 },   // Vex
-  112: { points: 900_000, level: 100 },  // Viktor
-  103: { points: 300_000, level: 70 },   // Ahri
-  245: { points: 60_000, level: 22 },    // Ekko
-  61: { points: 150_000, level: 31 },    // Orianna
-  101: { points: 100_000, level: 28 },   // Xerath
-  13: { points: 70_000, level: 19 },     // Ryze
-  69: { points: 50_000, level: 17 },     // Cassiopeia
-  238: { points: 800_000, level: 93 },   // Zed (banni)
-};
-
 const PLANNING_MS = 5_000;
 const BAN_START = PLANNING_MS;
 const BAN_END = 12_000;

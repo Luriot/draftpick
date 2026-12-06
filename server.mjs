@@ -13,9 +13,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LcuClient } from './src/lcu.mjs';
 import { createEngine, ROLE_LABELS } from './src/engine.mjs';
-import { buildDemoSession, DEMO_MASTERY, DEMO_RANK, DEMO_SUMMONER } from './src/demo.mjs';
+import { buildDemoSession, DEMO_RANK, DEMO_SUMMONER } from './src/demo.mjs';
+import { inferEnemyRoles } from './src/enemyRoles.mjs';
 import { BRACKET_LABELS, bracketForRank, fullRank, shortRank } from './src/rank.mjs';
-import { patchCheck } from './src/version.mjs';
+import { isNewerVersion, patchCheck } from './src/version.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -24,6 +25,8 @@ const DATA_FILE = path.join(ROOT, 'data', 'meta.json');
 const args = parseArgs(process.argv.slice(2));
 const PORT = Number(args.port || process.env.PORT || 4711);
 const HOST = args.host || '127.0.0.1';
+const APP_VERSION = process.env.DRAFTPICK_VERSION || JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const RELEASES_URL = 'https://github.com/Luriot/draftpick/releases/latest';
 
 let data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
 let byId = new Map(data.champions.map((c) => [c.id, c]));
@@ -34,7 +37,9 @@ const ROLES = new Set(['top', 'jungle', 'middle', 'bottom', 'support']);
 let lastInChampSelect = false;
 let dataRefresh = { status: 'idle', startedAt: null, finishedAt: null, error: null };
 let latestPatch = { at: 0, value: null, pending: null };
+let appUpdate = { at: 0, value: null, pending: null };
 void refreshLatestPatch();
+void checkAppUpdate();
 
 function normalizeBracket(value) {
   if (!value) return null;
@@ -94,6 +99,75 @@ function rankPayload(rank, context) {
 function normalizeRole(value) {
   const role = String(value || '').toLowerCase();
   return ROLES.has(role) ? role : null;
+}
+
+function parseEnemyRoles(value) {
+  const overrides = {};
+  for (const part of String(value || '').split(',')) {
+    const [cellId, role] = part.split(':');
+    const id = Number(cellId);
+    const normalized = normalizeRole(role);
+    if (Number.isInteger(id) && id >= 0 && normalized) overrides[id] = normalized;
+  }
+  return overrides;
+}
+
+async function checkAppUpdate(force = false) {
+  if (!force && appUpdate.value && Date.now() - appUpdate.at < 3600_000) return appUpdate.value;
+  if (!force && appUpdate.at && Date.now() - appUpdate.at < 120_000) return appUpdate.value;
+  if (appUpdate.pending) return appUpdate.pending;
+  appUpdate.pending = (async () => {
+    try {
+      const res = await fetch('https://api.github.com/repos/Luriot/draftpick/releases/latest', {
+        headers: {
+          'user-agent': 'DraftPick',
+          accept: 'application/vnd.github+json',
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const release = await res.json();
+      const latest = String(release.tag_name || '').replace(/^v/i, '');
+      appUpdate = {
+        at: Date.now(),
+        value: latest ? {
+          latest,
+          url: release.html_url || RELEASES_URL,
+          publishedAt: release.published_at || null,
+          available: isNewerVersion(latest, APP_VERSION),
+        } : null,
+        pending: null,
+      };
+    } catch {
+      appUpdate = { at: Date.now(), value: appUpdate.value, pending: null };
+    }
+    return appUpdate.value;
+  })();
+  return appUpdate.pending;
+}
+
+function appUpdatePayload() {
+  return {
+    current: APP_VERSION,
+    latest: appUpdate.value?.latest || null,
+    available: Boolean(appUpdate.value?.available),
+    url: appUpdate.value?.url || RELEASES_URL,
+    publishedAt: appUpdate.value?.publishedAt || null,
+  };
+}
+
+function openReleasePage() {
+  const url = appUpdate.value?.url || RELEASES_URL;
+  if (!url.startsWith('https://github.com/Luriot/draftpick/releases/')) return false;
+  const opts = { detached: true, stdio: 'ignore', windowsHide: true };
+  if (process.platform === 'win32') {
+    spawn('cmd', ['/c', 'start', '', url], opts).unref();
+  } else if (process.platform === 'darwin') {
+    spawn('open', [url], opts).unref();
+  } else {
+    spawn('xdg-open', [url], opts).unref();
+  }
+  return true;
 }
 
 async function refreshLatestPatch(force = false) {
@@ -241,11 +315,17 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, refresh: dataRefresh }, 202);
     }
 
+    if (pathname === '/api/open-release' && req.method === 'POST') {
+      if (!openReleasePage()) return sendJson(res, { ok: false, error: 'Release indisponible' }, 503);
+      return sendJson(res, { ok: true }, 200);
+    }
+
     if (pathname === '/api/state') {
       const demo = url.searchParams.get('demo') === '1';
       const elapsed = Math.max(0, Number(url.searchParams.get('t')) || 0);
       const roleOverride = normalizeRole(url.searchParams.get('role'));
-      const state = await buildState({ demo, demoElapsedMs: elapsed, roleOverride });
+      const enemyRoleOverrides = parseEnemyRoles(url.searchParams.get('enemyRoles'));
+      const state = await buildState({ demo, demoElapsedMs: elapsed, roleOverride, enemyRoleOverrides });
       return sendJson(res, state, 200);
     }
 
@@ -274,7 +354,7 @@ const server = http.createServer(async (req, res) => {
 
 // ------------------------------------------------------------------ état
 
-async function buildState({ demo, demoElapsedMs = 0, roleOverride = null }) {
+async function buildState({ demo, demoElapsedMs = 0, roleOverride = null, enemyRoleOverrides = {} }) {
   if (demo) {
     const simulation = buildDemoSession(demoElapsedMs);
     const draft = normalizeSession(simulation.session);
@@ -286,13 +366,14 @@ async function buildState({ demo, demoElapsedMs = 0, roleOverride = null }) {
       summoner: DEMO_SUMMONER,
       gameflow: 'ChampSelect',
       draft,
-      mastery: DEMO_MASTERY,
       owned: null,
       context,
       rank: rankPayload(DEMO_RANK, context),
       roleOverride,
+      enemyRoleOverrides,
       patchInfo: getPatchCheck(null),
       refresh: dataRefresh,
+      appUpdateInfo: appUpdatePayload(),
       demoInfo: simulation.info,
     });
   }
@@ -311,6 +392,7 @@ async function buildState({ demo, demoElapsedMs = 0, roleOverride = null }) {
       rank: rankPayload(null, context),
       patchCheck: getPatchCheck(null),
       refresh: dataRefresh,
+      appUpdate: appUpdatePayload(),
       message: "League of Legends n'est pas détecté. Lancez le client puis ouvrez un draft.",
       hint: lcu.lastError || null,
       data: context.meta,
@@ -347,6 +429,7 @@ async function buildState({ demo, demoElapsedMs = 0, roleOverride = null }) {
       rank: rankPayload(rank, context),
       patchCheck: patchInfo,
       refresh: dataRefresh,
+      appUpdate: appUpdatePayload(),
       message: error
         ? "Connexion au client perdue. Vérifiez que le client est ouvert."
         : 'En attente d’une sélection des champions…',
@@ -355,7 +438,7 @@ async function buildState({ demo, demoElapsedMs = 0, roleOverride = null }) {
     };
   }
 
-  const [mastery, owned] = await Promise.all([lcu.getMastery(), lcu.getOwnedChampions()]);
+  const owned = await lcu.getOwnedChampions();
   const draft = normalizeSession(session);
   return composeDraftState({
     demo: false,
@@ -363,13 +446,14 @@ async function buildState({ demo, demoElapsedMs = 0, roleOverride = null }) {
     summoner,
     gameflow: 'ChampSelect',
     draft,
-    mastery: mastery || {},
     owned,
     context,
     rank: rankPayload(rank, context),
     roleOverride,
+    enemyRoleOverrides,
     patchInfo,
     refresh: dataRefresh,
+    appUpdate: appUpdatePayload(),
   });
 }
 
@@ -421,7 +505,7 @@ function normalizeSession(session) {
   };
 }
 
-function composeDraftState({ demo, connected, summoner, gameflow, draft, mastery, owned, context, rank, roleOverride = null, patchInfo = null, refresh = null, demoInfo = null }) {
+function composeDraftState({ demo, connected, summoner, gameflow, draft, owned, context, rank, roleOverride = null, enemyRoleOverrides = {}, patchInfo = null, refresh = null, appUpdateInfo = null, demoInfo = null }) {
   const meta = context.meta;
   const detectedRole = draft.myRole || null;
   const effectiveRole = detectedRole || roleOverride || null;
@@ -434,6 +518,26 @@ function composeDraftState({ demo, connected, summoner, gameflow, draft, mastery
         : fighter),
     };
   }
+  // Les rôles adverses sont devinés à partir des distributions de lanes,
+  // puis recalculés à chaque nouveau pick. Un choix manuel prend le dessus.
+  const inferredEnemies = inferEnemyRoles(draft.enemies || [], context.byId, enemyRoleOverrides);
+  const enemyInfoByCell = new Map(inferredEnemies.entries.map((entry) => [entry.cellId, entry]));
+  draft = {
+    ...draft,
+    enemies: (draft.enemies || []).map((fighter) => {
+      const info = enemyInfoByCell.get(fighter.cellId);
+      const role = info?.role || (fighter.championId ? fighter.role : null) || null;
+      return {
+        ...fighter,
+        role,
+        roleLabel: role ? (ROLE_LABELS[role] || role) : '—',
+        roleSource: info?.source || 'unknown',
+        roleConfidence: info?.confidence ?? 0,
+        roleCandidates: info?.candidates || [],
+      };
+    }),
+  };
+
   const me = draft.allies.find((f) => f.isMe);
   const myIntentId = me && !me.championId ? me.pickIntent || 0 : 0;
 
@@ -452,7 +556,6 @@ function composeDraftState({ demo, connected, summoner, gameflow, draft, mastery
   const draftInput = { myRole: draft.myRole, allies: draft.allies, enemies: draft.enemies, bans: draft.bans };
   const recommendations = context.engine.analyzeDraft({
     draft: draftInput,
-    mastery: mastery || {},
     pool,
     limit: 200,
   });
@@ -497,9 +600,11 @@ function composeDraftState({ demo, connected, summoner, gameflow, draft, mastery
     picks: recommendations.picks,
     banSuggestions,
     analysis: recommendations.analysis,
+    winEstimate: recommendations.winEstimate,
     demoInfo,
     patchCheck: patchInfo,
     refresh,
+    appUpdate: appUpdateInfo || appUpdatePayload(),
     data: meta,
   };
 }

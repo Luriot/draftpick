@@ -47,7 +47,7 @@ test('un matchup favorable améliore le score du candidat', () => {
     enemies: [{ cellId: 5, role: 'middle', championId: 2 }],
     bans: { allies: [], enemies: [] },
   };
-  const picks = engine.recommendPicks({ draft, mastery: {}, pool: [1] });
+  const picks = engine.recommendPicks({ draft, pool: [1] });
   assert.equal(picks.length, 1);
   assert.ok(picks[0].components.matchup > 55, `matchup=${picks[0].components.matchup}`);
   assert.ok(picks[0].reasons.some((reason) => reason.text.includes('Bon matchup contre Beta')));
@@ -71,7 +71,7 @@ test('les champions bannis, pickés ou hors pool sont exclus', () => {
     enemies: [{ cellId: 5, role: 'middle', championId: 2 }],
     bans: { allies: [3], enemies: [] },
   };
-  const picks = engine.recommendPicks({ draft, mastery: {}, pool: [1, 2, 3], limit: 10 });
+  const picks = engine.recommendPicks({ draft, pool: [1, 2, 3], limit: 10 });
   assert.deepEqual(picks.map((pick) => pick.id), [1]);
 });
 
@@ -136,7 +136,7 @@ test('le hover du joueur local reste évalué', () => {
     enemies: [{ cellId: 5, role: 'middle', championId: 2 }],
     bans: { allies: [], enemies: [] },
   };
-  const picks = engine.recommendPicks({ draft, mastery: {}, pool: [1] });
+  const picks = engine.recommendPicks({ draft, pool: [1] });
   assert.deepEqual(picks.map((pick) => pick.id), [1]);
 });
 
@@ -160,9 +160,8 @@ test('les recommandations réelles sont cohérentes sur un draft de démo', () =
     ],
     bans: { allies: [157, 238], enemies: [24, 8] },
   };
-  const mastery = { 134: { points: 500000, level: 60 } };
   const pool = meta.champions.map((champion) => champion.id);
-  const result = engine.analyzeDraft({ draft, mastery, pool });
+  const result = engine.analyzeDraft({ draft, pool });
   const unavailable = new Set([875, 254, 266, 64, 103, 202, 412, 157, 238, 24, 8, 222]);
 
   assert.equal(result.picks.length, 6);
@@ -173,10 +172,33 @@ test('les recommandations réelles sont cohérentes sur un draft de démo', () =
     assert.ok(pick.reasons.length > 0);
     assert.equal(typeof pick.components.matchup, 'number');
   }
-  assert.deepEqual(result.picks.map((pick) => pick.id), engine.analyzeDraft({ draft, mastery, pool }).picks.map((pick) => pick.id));
-  const full = engine.analyzeDraft({ draft, mastery, pool, limit: 200 });
+  assert.deepEqual(result.picks.map((pick) => pick.id), engine.analyzeDraft({ draft, pool }).picks.map((pick) => pick.id));
+  const full = engine.analyzeDraft({ draft, pool, limit: 200 });
   assert.ok(full.picks.length > 6, `liste complète trop courte: ${full.picks.length}`);
   assert.equal(result.bans.length, 0);
+  assert.ok(result.winEstimate.blue + result.winEstimate.red === 100);
+  assert.equal(result.winEstimate.blue + result.winEstimate.red, 100);
+  assert.ok(result.winEstimate.blue >= 0 && result.winEstimate.blue <= 100);
   assert.ok(result.analysis.allies.known === 2);
   assert.ok(result.analysis.needs.includes('Dégâts magiques'));
+});
+
+
+test('la maîtrise ne modifie pas le classement des picks', () => {
+  const engine = createEngine(meta);
+  const draft = {
+    myRole: 'middle',
+    allies: [{ cellId: 2, role: 'middle', championId: 0, isMe: true }],
+    enemies: [],
+    bans: { allies: [], enemies: [] },
+  };
+  const pool = meta.champions.map((champion) => champion.id);
+  const base = engine.analyzeDraft({ draft, pool, limit: 200 }).picks.map((pick) => pick.id);
+  const withMastery = engine.analyzeDraft({
+    draft,
+    pool,
+    limit: 200,
+    mastery: { 134: { points: 9_000_000, level: 100 } },
+  }).picks.map((pick) => pick.id);
+  assert.deepEqual(withMastery, base);
 });

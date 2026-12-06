@@ -1,13 +1,13 @@
 {
   "name": "lol-drafter",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Assistant de draft League of Legends — lit le client en local (LCU), sans automatisation.",
   "scripts": {
     "start": "node server.mjs",
     "build-data": "node scripts/build-data.mjs",
-    "test": "node --test test/engine.test.mjs test/demo.test.mjs test/rank.test.mjs test/version.test.mjs",
+    "test": "node --test test/engine.test.mjs test/demo.test.mjs test/rank.test.mjs test/version.test.mjs test/enemyRoles.test.mjs",
     "app:dev": "tauri dev",
     "app:build": "tauri build --no-bundle",
     "app:bundle": "tauri build"

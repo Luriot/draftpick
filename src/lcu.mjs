@@ -76,7 +76,6 @@ export class LcuClient {
     this._lastDiscovery = 0;
     this._discovering = null;
     this._summoner = { at: 0, value: null };
-    this._mastery = { at: 0, value: null };
     this._owned = { at: 0, value: null };
     this._rank = { at: 0, value: null };
     this._version = { at: 0, value: null };
@@ -105,7 +104,6 @@ export class LcuClient {
     this.conn = null;
     this._lastDiscovery = 0;
     this._summoner = { at: 0, value: null };
-    this._mastery = { at: 0, value: null };
     this._owned = { at: 0, value: null };
     this._rank = { at: 0, value: null };
     this._version = { at: 0, value: null };
@@ -193,25 +191,6 @@ export class LcuClient {
     } catch {
       return null;
     }
-  }
-
-  /** Maîtrise locale : { [championId]: { points, level } }. */
-  async getMastery() {
-    if (Date.now() - this._mastery.at < 60_000) return this._mastery.value;
-    try {
-      const { status, data } = await this.json('/lol-champion-mastery/v1/local-player/champion-mastery');
-      if (status === 200 && Array.isArray(data)) {
-        const map = {};
-        for (const m of data) {
-          map[m.championId] = { points: m.championPoints || 0, level: m.championLevel || 0 };
-        }
-        this._mastery = { at: Date.now(), value: map };
-        return map;
-      }
-    } catch (err) {
-      this.lastError = err.message;
-    }
-    return this._mastery.value || {};
   }
 
   /** Champions possédés + rotation gratuite : Set<number>, ou null si indisponible. */

@@ -1,7 +1,19 @@
-/* DraftPick — logique d'affichage. Zéro dépendance. */
+/* DraftPick — command deck de champ select. Zéro dépendance. */
 
 const $ = (selector) => document.querySelector(selector);
-const $$ = (selector) => [...document.querySelectorAll(selector)];
+const ROLE_ORDER = ['top', 'jungle', 'middle', 'bottom', 'support'];
+const ROLE_LABELS = { top: 'TOP', jungle: 'JGL', middle: 'MID', bottom: 'BOT', support: 'SUP' };
+const ROLE_NAMES = { top: 'Top', jungle: 'Jungle', middle: 'Mid', bottom: 'Bot', support: 'Support' };
+const ROLE_OPTIONS = [['', 'Auto'], ...ROLE_ORDER.map((role) => [role, ROLE_NAMES[role]])];
+
+function readEnemyOverrides() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('drafter.enemyRoles') || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
 
 const ui = {
   demo: localStorage.getItem('drafter.demo') === '1',
@@ -18,9 +30,12 @@ const ui = {
   toast: null,
   offline: false,
   started: false,
+  rendered: false,
   roleOverride: localStorage.getItem('drafter.role') || '',
+  enemyRoles: readEnemyOverrides(),
   refreshStatus: null,
   refreshBusy: false,
+  lockedId: null,
 };
 
 const els = {};
@@ -32,7 +47,8 @@ document.addEventListener('error', (event) => {
 }, true);
 
 function init() {
-  const demoParam = new URLSearchParams(location.search).get('demo');
+  const params = new URLSearchParams(location.search);
+  const demoParam = params.get('demo');
   if (demoParam === '1') {
     ui.demo = true;
     localStorage.setItem('drafter.demo', '1');
@@ -43,59 +59,71 @@ function init() {
   if (ui.demo) ui.demoStart = Date.now();
 
   Object.assign(els, {
+    appVersion: $('#appVersion'),
+    railStateDot: $('#railStateDot'),
+    railRefresh: $('#railRefresh'),
+    railDataState: $('#railDataState'),
+    appUpdateBtn: $('#appUpdateBtn'),
+    appUpdateVersion: $('#appUpdateVersion'),
+    releasesBtn: $('#releasesBtn'),
+    demoBtn: $('#demoToggle'),
+    demoLabel: $('#demoLabel'),
+    demoReplay: $('#demoReplay'),
+    demoProgress: $('#demoProgress'),
+    waitDemo: $('#waitDemo'),
     waiting: $('#waiting'),
     draft: $('#draft'),
-    allyTeam: $('#allyTeam'),
-    enemyTeam: $('#enemyTeam'),
-    recoBody: $('#recoBody'),
-    turnbar: $('#turnbar'),
-    phaseLabel: $('#phaseLabel'),
-    turnTitle: $('#turnTitle'),
-    turnHint: $('#turnHint'),
-    timerBig: $('#timerBig'),
-    timerProgress: null,
-    patchChip: $('#patchChip'),
-    patchText: $('#patchText'),
-    dataNotice: $('#dataNotice'),
-    dataNoticeText: $('#dataNoticeText'),
-    dataRefreshBtn: $('#dataRefreshBtn'),
-    rolePicker: $('#rolePicker'),
-    roleSelect: $('#roleSelect'),
     connDot: $('#connDot'),
     connText: $('#connText'),
     gfText: $('#gfText'),
     statusHint: $('#statusHint'),
+    patchText: $('#patchText'),
+    patchChip: $('#patchChip'),
     account: $('#account'),
     accountAvatar: $('#accountAvatar'),
     accountName: $('#accountName'),
     accountLevel: $('#accountLevel'),
-    demoBtn: $('#demoToggle'),
-    demoReplay: $('#demoReplay'),
-    demoProgress: $('#demoProgress'),
-    waitDemo: $('#waitDemo'),
+    turnbar: $('#turnbar'),
+    turnTitle: $('#turnTitle'),
+    phaseLabel: $('#phaseLabel'),
+    turnHint: $('#turnHint'),
+    timerBig: $('#timerBig'),
+    turnProgress: $('#turnProgress'),
+    rolePicker: $('#rolePicker'),
+    roleSelect: $('#roleSelect'),
+    allyTeam: $('#allyTeam'),
+    enemyTeam: $('#enemyTeam'),
+    winCard: $('#winCard'),
+    radarCard: $('#radarCard'),
+    pickDetail: $('#pickDetail'),
+    compCard: $('#compCard'),
+    recoTitle: $('#recoTitle'),
+    prepickLine: $('#prepickLine'),
+    allPicksHead: $('#allPicksHead'),
+    tabPicks: $('#tabPicks'),
+    tabBans: $('#tabBans'),
+    pickCount: $('#pickCount'),
+    banCount: $('#banCount'),
+    recoBody: $('#recoBody'),
+    sourceLine: $('#sourceLine'),
     picker: $('#picker'),
+    pickerTitle: $('#pickerTitle'),
     pickerList: $('#pickerList'),
     pickerSearch: $('#pickerSearch'),
     pickerClose: $('#pickerClose'),
     pickerFoot: $('#pickerFoot'),
-    tabPicks: $('#tabPicks'),
-    tabBans: $('#tabBans'),
-    allPicksHead: $('#allPicksHead'),
-    pickCount: $('#pickCount'),
-    banCount: $('#banCount'),
-    recoTitle: $('#recoTitle'),
     toast: $('#toast'),
-    sourceLine: $('#sourceLine'),
-    patchChip: $('#patchChip'),
   });
 
-  els.turnbar.insertAdjacentHTML('beforeend', '<span class="turn-progress" id="turnProgress"></span>');
-  els.timerProgress = $('#turnProgress');
-
-  els.demoBtn.addEventListener('click', toggleDemo);
+  els.demoBtn.addEventListener('click', () => setDemo(!ui.demo));
   els.demoReplay.addEventListener('click', resetDemo);
   els.waitDemo.addEventListener('click', () => setDemo(true));
-  els.dataRefreshBtn.addEventListener('click', triggerDataRefresh);
+  els.releasesBtn.addEventListener('click', openReleasePage);
+  els.appUpdateBtn.addEventListener('click', openReleasePage);
+  els.railRefresh.addEventListener('click', triggerDataRefresh);
+  els.tabPicks.addEventListener('click', () => selectTab('picks'));
+  els.tabBans.addEventListener('click', () => selectTab('bans'));
+  els.allPicksHead.addEventListener('click', openPicker);
   els.roleSelect.addEventListener('change', () => {
     ui.roleOverride = els.roleSelect.value;
     if (ui.roleOverride) localStorage.setItem('drafter.role', ui.roleOverride);
@@ -104,20 +132,38 @@ function init() {
     closePicker();
     poll();
   });
-  els.tabPicks.addEventListener('click', () => selectTab('picks'));
-  els.tabBans.addEventListener('click', () => selectTab('bans'));
-  els.allPicksHead.addEventListener('click', openPicker);
+
+  els.enemyTeam.addEventListener('change', (event) => {
+    const select = event.target.closest('.enemy-role-control select');
+    if (!select) return;
+    const cellId = String(select.dataset.cellId || '');
+    if (!cellId) return;
+    if (select.value) ui.enemyRoles[cellId] = select.value;
+    else delete ui.enemyRoles[cellId];
+    localStorage.setItem('drafter.enemyRoles', JSON.stringify(ui.enemyRoles));
+    poll();
+  });
+
   els.recoBody.addEventListener('click', (event) => {
-    if (event.target.closest('[data-open-picker]')) {
-      openPicker();
+    const intent = event.target.closest('[data-intent]');
+    if (intent) {
+      const id = Number(intent.dataset.intent);
+      if (id) selectItem(id);
       return;
     }
     const row = event.target.closest('[data-pick]');
     if (!row) return;
-    const id = Number(row.dataset.pick);
-    ui.selected[ui.activeTab] = id;
-    renderRecommendations();
-    renderTabs();
+    selectItem(Number(row.dataset.pick));
+  });
+  els.prepickLine.addEventListener('click', () => {
+    if (els.prepickLine.dataset.locked) {
+      ui.selected.picks = null;
+      renderShelf(ui.raw);
+      renderDetail(ui.raw);
+      return;
+    }
+    const id = Number(els.prepickLine.dataset.intent || 0);
+    if (id) selectItem(id);
   });
 
   els.pickerClose.addEventListener('click', closePicker);
@@ -126,10 +172,8 @@ function init() {
   els.pickerList.addEventListener('click', (event) => {
     const row = event.target.closest('[data-pick]');
     if (!row) return;
-    ui.selected.picks = Number(row.dataset.pick);
+    selectItem(Number(row.dataset.pick));
     closePicker();
-    renderRecommendations();
-    renderTabs();
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !els.picker.hidden) closePicker();
@@ -148,10 +192,6 @@ function init() {
       poll();
     }
   });
-}
-
-function toggleDemo() {
-  setDemo(!ui.demo);
 }
 
 function setDemo(on) {
@@ -191,7 +231,7 @@ function resetDemo() {
 }
 
 function syncDemoButton() {
-  els.demoBtn.textContent = ui.demo ? 'Quitter la démo' : 'Démo';
+  els.demoLabel.textContent = ui.demo ? 'Quitter la démo' : 'Démo';
   els.demoBtn.classList.toggle('is-on', ui.demo);
   els.demoBtn.setAttribute('aria-pressed', String(ui.demo));
   els.demoReplay.hidden = !ui.demo;
@@ -207,6 +247,10 @@ async function poll() {
       params.set('t', String(Math.max(0, Math.round(Date.now() - ui.demoStart))));
     }
     if (ui.roleOverride) params.set('role', ui.roleOverride);
+    const enemyOverrides = Object.entries(ui.enemyRoles)
+      .filter(([cellId, role]) => Number.isInteger(Number(cellId)) && ROLE_ORDER.includes(role))
+      .map(([cellId, role]) => `${cellId}:${role}`);
+    if (enemyOverrides.length) params.set('enemyRoles', enemyOverrides.join(','));
     const query = params.toString();
     const response = await fetch('/api/state' + (query ? '?' + query : ''), { cache: 'no-store' });
     if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -216,12 +260,14 @@ async function poll() {
     hideToast();
     applyState(data);
   } catch (error) {
+    console.error('[DraftPick]', error);
     if (!ui.offline) showToast('Serveur ou client injoignable : ' + error.message);
     ui.offline = true;
     if (!ui.started) {
       els.connDot.className = 'dot off';
       els.connText.textContent = 'Serveur injoignable';
       els.gfText.textContent = 'Vérifiez que le serveur tourne';
+      els.railStateDot.className = 'rail-state-dot is-offline';
     }
   } finally {
     ui.inFlight = false;
@@ -233,15 +279,23 @@ async function poll() {
 
 function applyState(data) {
   ui.raw = data;
+  if (data.inDraft
+    && data.phase?.id === 'PLANNING'
+    && (data.draft.enemies || []).every((fighter) => !fighter.championId)
+    && Object.keys(ui.enemyRoles).length) {
+    ui.enemyRoles = {};
+    localStorage.removeItem('drafter.enemyRoles');
+  }
+  pruneEnemyOverrides(data);
   applyChrome(data);
   updateAccount(data.summoner, data.rank);
-  updateDataNotice(data);
+  updateRailData(data);
+  updateAppUpdate(data);
   updateRolePicker(data);
   updateDemoProgress(data);
   updateTurnbar(data);
-  if (data.inDraft && data.phase) {
-    setDeadline(data.phase.remainingMs ?? 0, data.phase.totalMs ?? 0);
-  } else {
+  if (data.inDraft && data.phase) setDeadline(data.phase.remainingMs ?? 0, data.phase.totalMs ?? 0);
+  else {
     ui.deadline = 0;
     updateClock();
   }
@@ -249,10 +303,10 @@ function applyState(data) {
   const turnKey = data.inDraft ? `${data.phase.id}|${data.phase.myTurn}|${data.phase.myActionType}` : 'waiting';
   const newTurn = turnKey !== ui.turnKey;
   ui.turnKey = turnKey;
-
   const phaseId = data.inDraft ? data.phase.id : null;
   const phaseChanged = phaseId !== ui.phaseId;
   ui.phaseId = phaseId;
+
   if (data.inDraft) {
     if (newTurn && data.phase.myTurn) {
       ui.activeTab = data.phase.myActionType === 'ban' ? 'bans' : 'picks';
@@ -276,96 +330,29 @@ function applyState(data) {
   }
 
   showDraft();
-  renderTabs();
+  ensureSelection(data);
+  renderTabs(data);
   if (structural || !ui.rendered) {
-    renderTeams(data);
-    renderRecommendations();
+    renderAll(data);
     ui.rendered = true;
-  } else {
-    // les listes peuvent avoir été sélectionnées localement sans changement serveur
-    renderTabs();
   }
-
   if (!els.picker.hidden) {
     if (data.draft?.myChampionId) closePicker();
     else renderPickerList(els.pickerSearch.value);
   }
 }
 
-function updateDemoProgress(data) {
-  if (!ui.demo || !data.demoInfo) {
-    els.demoProgress.hidden = true;
-    return;
+function pruneEnemyOverrides(data) {
+  if (!data.inDraft) return;
+  const cells = new Set((data.draft.enemies || []).map((fighter) => String(fighter.cellId)));
+  let changed = false;
+  for (const cellId of Object.keys(ui.enemyRoles)) {
+    if (!cells.has(String(cellId))) {
+      delete ui.enemyRoles[cellId];
+      changed = true;
+    }
   }
-  els.demoProgress.hidden = false;
-  const elapsed = Math.floor((data.demoInfo.elapsedMs || 0) / 1000);
-  const duration = Math.floor((data.demoInfo.durationMs || 0) / 1000);
-  const fmt = (value) => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
-  els.demoProgress.textContent = `Démo ${fmt(elapsed)} / ${fmt(duration)}`;
-}
-
-function updateDataNotice(data) {
-  const check = data.patchCheck || {};
-  const refresh = data.refresh || {};
-  const previous = ui.refreshStatus;
-  ui.refreshStatus = refresh.status || null;
-
-  if (previous === 'running' && refresh.status === 'done') {
-    showToast('Statistiques mises à jour.');
-  }
-
-  const show = (text, { error = false, action = true } = {}) => {
-    els.dataNotice.hidden = false;
-    els.dataNotice.classList.toggle('is-error', error);
-    els.dataNoticeText.textContent = text;
-    els.dataRefreshBtn.hidden = !action;
-    els.dataRefreshBtn.disabled = false;
-    els.dataRefreshBtn.textContent = error ? 'Réessayer' : 'Mettre à jour';
-  };
-
-  if (refresh.status === 'running') {
-    els.dataNotice.hidden = false;
-    els.dataNotice.classList.remove('is-error');
-    els.dataNoticeText.textContent = 'Mise à jour des statistiques en cours…';
-    els.dataRefreshBtn.hidden = true;
-    return;
-  }
-  if (refresh.status === 'failed') {
-    show(`Mise à jour impossible · ${refresh.error || 'relance manuellement'}`, { error: true });
-    return;
-  }
-  if (check.outdated) {
-    show(`${check.message || 'Stats et client ne sont pas sur le même patch'} — les statistiques doivent être rafraîchies.`);
-    return;
-  }
-  els.dataNotice.hidden = true;
-}
-
-async function triggerDataRefresh() {
-  if (ui.refreshBusy) return;
-  ui.refreshBusy = true;
-  els.dataRefreshBtn.disabled = true;
-  els.dataRefreshBtn.textContent = 'Mise à jour…';
-  try {
-    const response = await fetch('/api/data/refresh', { method: 'POST' });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
-    showToast('Mise à jour lancée — environ 40 s.');
-  } catch (error) {
-    showToast('Mise à jour impossible : ' + error.message);
-  } finally {
-    ui.refreshBusy = false;
-  }
-}
-
-function updateRolePicker(data) {
-  const draft = data?.draft;
-  const detected = draft ? (draft.detectedRole !== undefined ? draft.detectedRole : draft.myRole) : null;
-  const visible = Boolean(data?.inDraft && !detected);
-  els.rolePicker.hidden = !visible;
-  if (!visible) return;
-  const value = draft.myRole || ui.roleOverride || '';
-  if (els.roleSelect.value !== value) els.roleSelect.value = value;
+  if (changed) localStorage.setItem('drafter.enemyRoles', JSON.stringify(ui.enemyRoles));
 }
 
 function applyChrome(data) {
@@ -382,6 +369,8 @@ function applyChrome(data) {
   els.sourceLine.textContent = meta.patch
     ? `${bracket}${matchupTier ? ' · ' + matchupTier : ''} · ${meta.source || 'snapshot'} · données du ${formatDate(meta.generatedAt)}`
     : 'Données indisponibles';
+  els.railStateDot.className = 'rail-state-dot '
+    + (data.demo ? 'is-demo' : data.connected ? 'is-online' : 'is-offline');
 }
 
 function updateAccount(summoner, rank) {
@@ -404,6 +393,70 @@ function updateAccount(summoner, rank) {
   }
 }
 
+function updateRailData(data) {
+  const check = data.patchCheck || {};
+  const refresh = data.refresh || {};
+  const previous = ui.refreshStatus;
+  ui.refreshStatus = refresh.status || null;
+  if (previous === 'running' && refresh.status === 'done') showToast('Statistiques mises à jour.');
+
+  els.railRefresh.disabled = refresh.status === 'running';
+  els.railRefresh.classList.toggle('is-warning', refresh.status === 'failed' || Boolean(check.outdated));
+  if (refresh.status === 'running') {
+    els.railDataState.textContent = 'maj…';
+    els.railRefresh.title = 'Mise à jour des statistiques en cours';
+    return;
+  }
+  if (refresh.status === 'failed') {
+    els.railDataState.textContent = 'échec';
+    els.railRefresh.title = refresh.error || 'La mise à jour a échoué';
+    return;
+  }
+  if (check.outdated) {
+    els.railDataState.textContent = 'patch diff.';
+    els.railRefresh.title = `${check.message || 'Stats et client ne sont pas sur le même patch'} — cliquer pour reconstruire`;
+    return;
+  }
+  els.railDataState.textContent = data.data?.bracketLabel || 'à jour';
+  els.railRefresh.title = data.data?.generatedAt
+    ? `Données du ${formatDate(data.data.generatedAt)} · ${data.data.source || ''}`
+    : 'Données de draft';
+}
+
+function updateAppUpdate(data) {
+  const update = data.appUpdate || {};
+  if (update.current) els.appVersion.textContent = update.current;
+  if (update.available && update.latest) {
+    els.appUpdateBtn.hidden = false;
+    els.appUpdateVersion.textContent = 'v' + update.latest;
+    els.appUpdateBtn.title = `DraftPick ${update.latest} est disponible`;
+  } else {
+    els.appUpdateBtn.hidden = true;
+    els.appUpdateVersion.textContent = '';
+  }
+}
+
+function updateRolePicker(data) {
+  const draft = data?.draft;
+  const detected = draft ? (draft.detectedRole !== undefined ? draft.detectedRole : draft.myRole) : null;
+  const visible = Boolean(data?.inDraft && !detected);
+  els.rolePicker.hidden = !visible;
+  if (!visible) return;
+  const value = draft.myRole || ui.roleOverride || '';
+  if (els.roleSelect.value !== value) els.roleSelect.value = value;
+}
+
+function updateDemoProgress(data) {
+  if (!ui.demo || !data.demoInfo) {
+    els.demoProgress.hidden = true;
+    return;
+  }
+  els.demoProgress.hidden = false;
+  const elapsed = Math.floor((data.demoInfo.elapsedMs || 0) / 1000);
+  const duration = Math.floor((data.demoInfo.durationMs || 0) / 1000);
+  els.demoProgress.textContent = `Démo ${clock(elapsed)} / ${clock(duration)}`;
+}
+
 function showWaiting(data) {
   closePicker();
   els.waiting.hidden = false;
@@ -421,17 +474,17 @@ function showWaiting(data) {
   els.statusHint.hidden = !hint;
   els.statusHint.textContent = hint || '';
   els.waitDemo.hidden = false;
-  els.demoBtn.textContent = ui.demo ? 'Quitter la démo' : 'Démo';
+  syncDemoButton();
 }
 
 function showDraft() {
   els.waiting.hidden = true;
   els.draft.hidden = false;
   document.title = ui.raw?.demo ? 'DraftPick — démo' : 'DraftPick — draft en cours';
-  els.demoBtn.textContent = ui.raw?.demo ? 'Quitter la démo' : 'Démo';
+  syncDemoButton();
 }
 
-// ------------------------------------------------------------------ compte à rebours
+// ------------------------------------------------------------------ horloge
 
 function setDeadline(remainingMs, totalMs) {
   if (!remainingMs) {
@@ -441,10 +494,6 @@ function setDeadline(remainingMs, totalMs) {
   }
   const left = Math.max(0, remainingMs);
   const localLeft = ui.deadline ? Math.max(0, ui.deadline - Date.now()) : null;
-
-  // Ne réinitialise pas l'horloge à chaque poll : certains timers du client
-  // peuvent rester stables entre deux réponses. On ne resynchronise que sur
-  // un nouveau tour (le serveur remonte) ou sur une vraie dérive.
   const isNewTurn = localLeft == null || left > localLeft + 1500 || left < localLeft - 2500;
   if (isNewTurn) {
     ui.deadline = Date.now() + left;
@@ -456,7 +505,7 @@ function setDeadline(remainingMs, totalMs) {
 function updateClock() {
   if (!ui.deadline) {
     els.timerBig.textContent = ui.raw?.demoInfo?.completed ? '0' : '--';
-    els.timerProgress.style.width = '0%';
+    els.turnProgress.style.width = '0%';
     return;
   }
   const left = Math.max(0, ui.deadline - Date.now());
@@ -464,10 +513,8 @@ function updateClock() {
   els.timerBig.textContent = String(seconds);
   els.timerBig.classList.toggle('urgent', seconds <= 10 && Boolean(ui.raw?.phase?.myTurn));
   const progress = Math.max(0, Math.min(100, (left / ui.totalMs) * 100));
-  els.timerProgress.style.width = progress + '%';
+  els.turnProgress.style.width = progress + '%';
 }
-
-// ------------------------------------------------------------------ turnbar
 
 function updateTurnbar(data) {
   const phase = data.phase;
@@ -475,24 +522,21 @@ function updateTurnbar(data) {
     els.turnbar.classList.remove('is-me', 'is-ban');
     return;
   }
-
   if (data.demo && data.demoInfo?.completed) {
     els.turnbar.classList.remove('is-me', 'is-ban');
     els.phaseLabel.textContent = 'Démo terminée';
     els.turnTitle.textContent = 'Fin de la draft';
-    els.turnHint.textContent = 'La simulation complète est terminée. Clique sur « Rejouer » pour la relancer.';
+    els.turnHint.textContent = 'La simulation est terminée. Rejoue pour revoir la draft.';
     return;
   }
-
   const ban = phase.id === 'BAN_PHASE' || phase.myActionType === 'ban';
   const myTurn = Boolean(phase.myTurn);
   els.turnbar.classList.toggle('is-me', myTurn);
   els.turnbar.classList.toggle('is-ban', ban);
   els.phaseLabel.textContent = String(phase.label || phase.id || '—');
-
   if (phase.id === 'PLANNING') {
     els.turnTitle.textContent = 'Déclarez vos intentions';
-    els.turnHint.textContent = 'La draft va commencer : les 10 joueurs préparent leurs bans.';
+    els.turnHint.textContent = 'Les 10 joueurs préparent leurs bans.';
   } else if (ban) {
     els.turnTitle.textContent = myTurn ? 'À vous de ban' : 'Bans en cours';
     els.turnHint.textContent = myTurn
@@ -500,253 +544,416 @@ function updateTurnbar(data) {
       : 'Les 10 joueurs bannissent en même temps.';
   } else if (phase.id === 'FINALIZATION') {
     els.turnTitle.textContent = 'Derniers réglages';
-    els.turnHint.textContent = 'Votre équipe est complète. Vérifiez les derniers détails.';
+    els.turnHint.textContent = 'Votre équipe est complète.';
   } else if (myTurn) {
     els.turnTitle.textContent = 'À vous de pick';
     els.turnHint.textContent = data.draft.myRole
-      ? 'Classement recalculé avec votre équipe, l’adversaire et votre maîtrise.'
+      ? 'Classement recalculé avec les deux compos et la méta de votre palier.'
       : 'Rôle non détecté : les picks sont classés toutes lanes.';
   } else {
     els.turnTitle.textContent = 'La draft continue';
-    els.turnHint.textContent = 'Les scores se recalculent à chaque nouveau pick.';
+    els.turnHint.textContent = 'Les rôles adverses et les scores se recalculent à chaque pick.';
   }
 }
 
 // ------------------------------------------------------------------ équipes
 
-function renderTeams(data) {
-  els.allyTeam.innerHTML = teamHTML('ally', data);
-  els.enemyTeam.innerHTML = teamHTML('enemy', data);
+function renderAll(data) {
+  els.allyTeam.innerHTML = teamBoardHTML('ally', data);
+  els.enemyTeam.innerHTML = teamBoardHTML('enemy', data);
+  els.winCard.innerHTML = winCardHTML(data);
+  els.radarCard.innerHTML = radarHTML(data.analysis);
+  els.compCard.innerHTML = compHTML(data.analysis);
+  renderShelf(data);
+  renderDetail(data);
 }
 
-function teamHTML(side, data) {
+function teamBoardHTML(side, data) {
   const isAlly = side === 'ally';
-  const team = isAlly ? data.draft.allies : data.draft.enemies;
+  const team = [...(isAlly ? data.draft.allies : data.draft.enemies)];
   const bans = isAlly ? data.draft.bans.allies : data.draft.bans.enemies;
-  const chips = isAlly ? data.analysis?.needs || [] : data.analysis?.threats || [];
-  const profile = isAlly ? data.analysis?.allies : data.analysis?.enemies;
   const locked = team.filter((fighter) => fighter.championId).length;
-  const chipClass = isAlly ? 'gold' : 'hot';
-
-  const banHTML = bans.length
-    ? `<div class="bans">
-        <span class="bans-label">Bans ${bans.length}/5</span>
-        <div class="ban-list">${bans.map((ban) => `<span class="ban" title="Ban — ${esc(ban.name)}">
-          <span class="ban-letter">${esc(initials(ban.name))}</span>
-          <img src="/api/icon/${ban.id}" alt="Ban ${esc(ban.name)}" loading="lazy">
-        </span>`).join('')}</div>
-      </div>`
-    : '';
-
-  const chipsHTML = chips.length
-    ? `<div class="chips">
-        <span class="chips-prefix">${isAlly ? 'Besoins' : 'Menaces'}</span>
-        ${chips.map((label) => `<span class="chip ${chipClass}">${esc(label)}</span>`).join('')}
-      </div>`
-    : '';
-
+  team.sort((a, b) => {
+    const ra = a.role ? ROLE_ORDER.indexOf(a.role) : 99;
+    const rb = b.role ? ROLE_ORDER.indexOf(b.role) : 99;
+    return (ra === -1 ? 99 : ra) - (rb === -1 ? 99 : rb) || a.cellId - b.cellId;
+  });
   return `
-    <div class="team-head">
-      <span class="team-name">${isAlly ? 'Votre équipe' : 'Équipe adverse'}</span>
-      <span class="team-count">${locked}/5</span>
-    </div>
-    <ul class="slots">
-      ${team.map((fighter) => slotHTML(fighter, isAlly)).join('')}
-    </ul>
-    ${banHTML}
-    ${chipsHTML}
-    ${profileHTML(profile)}`;
-}
-
-function slotHTML(fighter, isAlly) {
-  const isMe = fighter.isMe;
-  const role = fighter.roleLabel || '—';
-  const hasChampion = Boolean(fighter.displayName);
-  const locked = Boolean(fighter.championId);
-  const hover = fighter.state === 'hover';
-  const picking = fighter.state === 'picking';
-  const sub = locked
-    ? metaLine(fighter, false)
-    : picking ? 'Choisit…'
-    : hasChampion ? 'Hésitation'
-    : '';
-  const classes = [
-    'slot',
-    hasChampion ? '' : 'empty',
-    isMe ? 'is-me' : '',
-    picking ? 'picking' : '',
-    hover ? 'hover' : '',
-  ].filter(Boolean).join(' ');
-
-  const portraitHTML = hasChampion
-    ? portrait(fighter.displayId, fighter.displayName)
-    : '<span class="slot-empty-mark" aria-hidden="true"></span>';
-
-  return `
-    <li class="${classes}">
-      <span class="role">${esc(role)}${isMe ? '<span class="you-mini">VOUS</span>' : ''}</span>
-      ${portraitHTML}
-      <div class="slot-body">
-        <span class="slot-name">${hasChampion ? esc(fighter.displayName) : (isMe ? 'Votre pick' : 'En attente')}</span>
-        ${sub ? `<span class="slot-sub">${esc(sub)}</span>` : ''}
+    <div class="board-head">
+      <span class="board-title">${isAlly ? 'Votre équipe' : 'Adversaire'}</span>
+      <span class="board-count">${locked}/5</span>
+      <div class="board-bans" aria-label="${isAlly ? 'Vos bans' : 'Bans adverses'}">
+        ${bans.map((ban) => `<span class="ban-icon" title="Ban ${esc(ban.name)}">
+          <img src="/api/icon/${Number(ban.id)}" alt="" loading="lazy">
+        </span>`).join('')}
       </div>
-    </li>`;
+    </div>
+    <div class="board-cards">
+      ${team.map((fighter) => fighterCardHTML(fighter, isAlly)).join('')}
+    </div>`;
 }
 
-function metaLine(fighter, hover) {
-  if (hover) return 'Hésitation';
-  const bits = [];
-  if (fighter.meta?.tierLabel) bits.push(fighter.meta.tierLabel);
-  if (fighter.meta?.wr != null) bits.push(formatPercent(fighter.meta.wr) + ' % WR');
-  if (!bits.length) bits.push('Pick verrouillé');
-  return bits.join(' · ');
+function fighterCardHTML(fighter, isAlly) {
+  const hasChampion = Boolean(fighter.displayId);
+  const isMe = Boolean(fighter.isMe);
+  const state = fighter.state || 'empty';
+  const role = fighter.role || null;
+  const roleLabel = role ? (ROLE_LABELS[role] || role.toUpperCase()) : (isAlly ? '—' : '?');
+  const source = fighter.roleSource || (isAlly ? 'assigned' : 'unknown');
+  const classes = [
+    'fighter-card',
+    isAlly ? 'ally-fighter' : 'enemy-fighter',
+    hasChampion ? 'has-champion' : 'is-empty',
+    isMe ? 'is-me' : '',
+    state === 'picking' ? 'is-picking' : '',
+    !isAlly && hasChampion ? 'has-role-select' : '',
+  ].filter(Boolean).join(' ');
+  const roleClass = source === 'manual' ? 'is-manual' : source === 'inferred' ? 'is-inferred' : '';
+  const roleTitle = source === 'manual'
+    ? 'Rôle fixé manuellement'
+    : source === 'inferred'
+      ? `Rôle estimé${fighter.roleConfidence ? ' · confiance ' + Math.round(fighter.roleConfidence * 100) + ' %' : ''}`
+      : isAlly ? 'Rôle assigné' : 'Rôle inconnu';
+  const meta = fighter.meta;
+  let sub = 'En attente';
+  if (hasChampion) {
+    if (state === 'locked') {
+      sub = meta?.tierLabel
+        ? `${meta.tierLabel}${meta.wr != null ? ' · ' + formatPercent(meta.wr) + ' % WR' : ''}`
+        : 'Verrouillé';
+    } else if (state === 'picking') sub = 'Choisit…';
+    else if (state === 'hover') sub = 'Hésitation';
+  }
+  const roleSelect = !isAlly && hasChampion
+    ? `<label class="enemy-role-control" title="${esc(roleTitle)} — ajuster si l’estimation est fausse">
+        <select data-cell-id="${fighter.cellId}" aria-label="Rôle estimé de ${esc(fighter.displayName || 'ce champion')}">
+          ${ROLE_OPTIONS.map(([value, label]) => `<option value="${value}" ${role && value === role ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>
+      </label>`
+    : '';
+  return `<article class="${classes}">
+    ${hasChampion
+      ? `<div class="fighter-art" style="background-image:url('/api/splash/${Number(fighter.displayId)}')"></div>`
+      : '<span class="fighter-empty-mark" aria-hidden="true"></span>'}
+    <span class="fighter-role-badge ${roleClass}" title="${esc(roleTitle)}">${esc(roleLabel)}${isMe ? ' · VOUS' : ''}</span>
+    ${meta?.tierLabel && hasChampion ? `<span class="fighter-tier">${esc(meta.tierLabel)}</span>` : ''}
+    <div class="fighter-info">
+      <span class="fighter-name">${hasChampion ? esc(fighter.displayName) : (isMe ? 'Votre pick' : 'En attente')}</span>
+      <span class="fighter-sub">${esc(sub)}</span>
+    </div>
+    ${roleSelect}
+  </article>`;
 }
 
-// ------------------------------------------------------------------ recommandations
+function winCardHTML(data) {
+  const estimate = data.winEstimate;
+  if (!estimate) {
+    return `<span class="win-title">Estimation de compo</span>
+      <div class="win-values"><span class="win-value blue">—</span><span class="win-value red">—</span></div>
+      <div class="win-bar"><span class="blue" style="width:50%"></span><span class="red" style="width:50%"></span></div>
+      <p class="win-note">Pas encore assez de picks</p>`;
+  }
+  const blue = Math.max(0, Math.min(100, Number(estimate.blue) || 50));
+  const red = 100 - blue;
+  return `<span class="win-title">Estimation de compo</span>
+    <div class="win-values">
+      <span class="win-value blue">${blue}%</span>
+      <span class="win-value red">${red}%</span>
+    </div>
+    <div class="win-bar" title="${estimate.reliable ? 'Heuristique basée sur les WR de lane et le profil des compos' : 'Échantillon encore incomplet'}">
+      <span class="blue" style="width:${blue}%"></span>
+      <span class="red" style="width:${red}%"></span>
+    </div>
+    <p class="win-note">${estimate.reliable ? 'Heuristique de compo' : 'Échantillon incomplet'}</p>`;
+}
+
+function radarHTML(analysis) {
+  const axes = [
+    ['frontline', 'FRONT'],
+    ['engage', 'ENGAGE'],
+    ['damage', 'DÉGÂTS'],
+    ['utility', 'UTIL'],
+    ['mobility', 'MOB'],
+  ];
+  const center = { x: 100, y: 75 };
+  const radius = 49;
+  const point = (value, index) => {
+    const angle = (-Math.PI / 2) + (index * Math.PI * 2) / axes.length;
+    const r = radius * Math.max(0, Math.min(100, Number(value) || 0)) / 100;
+    return `${center.x + Math.cos(angle) * r},${center.y + Math.sin(angle) * r}`;
+  };
+  const polygon = (profile) => axes.map(([key], index) => point(profile?.metrics?.[key], index)).join(' ');
+  const rings = [0.25, 0.5, 0.75, 1].map((ratio) => {
+    const points = axes.map((_, index) => {
+      const angle = (-Math.PI / 2) + (index * Math.PI * 2) / axes.length;
+      return `${center.x + Math.cos(angle) * radius * ratio},${center.y + Math.sin(angle) * radius * ratio}`;
+    }).join(' ');
+    return `<polygon points="${points}" class="radar-grid"></polygon>`;
+  }).join('');
+  const spokes = axes.map((_, index) => {
+    const angle = (-Math.PI / 2) + (index * Math.PI * 2) / axes.length;
+    return `<line x1="${center.x}" y1="${center.y}" x2="${center.x + Math.cos(angle) * radius}" y2="${center.y + Math.sin(angle) * radius}" class="radar-spoke"></line>`;
+  }).join('');
+  const labels = axes.map(([, label], index) => {
+    const angle = (-Math.PI / 2) + (index * Math.PI * 2) / axes.length;
+    const x = center.x + Math.cos(angle) * (radius + 13);
+    const y = center.y + Math.sin(angle) * (radius + 13);
+    const anchor = Math.abs(x - center.x) < 8 ? 'middle' : x > center.x ? 'start' : 'end';
+    return `<text x="${x}" y="${y + 2}" text-anchor="${anchor}" class="radar-axis">${label}</text>`;
+  }).join('');
+  return `<h3 class="panel-title">Composition</h3>
+    <svg class="radar-svg" viewBox="0 0 200 154" role="img" aria-label="Radar des compositions alliée et adverse">
+      <title>Radar de composition</title>
+      ${rings}${spokes}
+      <polygon points="${polygon(analysis?.enemies)}" class="radar-team red"></polygon>
+      <polygon points="${polygon(analysis?.allies)}" class="radar-team blue"></polygon>
+      ${labels}
+    </svg>
+    <div class="radar-legend">
+      <span class="legend-item"><span class="legend-dot blue"></span>Vous</span>
+      <span class="legend-item"><span class="legend-dot red"></span>Adversaire</span>
+    </div>`;
+}
+
+function compHTML(analysis) {
+  const allies = analysis?.allies;
+  const enemies = analysis?.enemies;
+  const needs = analysis?.needs || [];
+  const threats = analysis?.threats || [];
+  const damage = (profile, className) => {
+    if (!profile?.damage) return '';
+    return `<div class="damage-team">
+      <div class="damage-team-head"><span>${className}</span><span>AP / AD</span></div>
+      <div class="damage-bar"><span class="ap" style="width:${profile.damage.magic}%"></span><span class="ad" style="width:${profile.damage.physical}%"></span></div>
+      <div class="damage-values"><span class="ap">${profile.damage.magic}%</span><span class="ad">${profile.damage.physical}%</span></div>
+    </div>`;
+  };
+  return `<h3 class="panel-title">Lecture des compos</h3>
+    <div class="comp-row">
+      <span class="comp-label">Besoins alliés</span>
+      <div class="comp-items">${needs.length
+        ? needs.map((label) => `<span class="comp-item">${esc(label)}</span>`).join('')
+        : '<span class="comp-none">Équilibrée</span>'}</div>
+    </div>
+    <div class="comp-row">
+      <span class="comp-label">Menaces adverses</span>
+      <div class="comp-items">${threats.length
+        ? threats.map((label) => `<span class="comp-item threat">${esc(label)}</span>`).join('')
+        : '<span class="comp-none">Aucune menace marquée</span>'}</div>
+    </div>
+    <div class="damage-split">${damage(allies, 'Vous')}${damage(enemies, 'Adversaire')}</div>`;
+}
+
+// ------------------------------------------------------------------ détail
+
+function ensureSelection(data) {
+  if (!data?.inDraft) return;
+  const locked = myLockedChampion(data);
+  if (locked && ui.activeTab === 'picks') {
+    if (ui.lockedId !== locked.championId) {
+      ui.selected.picks = null;
+      ui.lockedId = locked.championId;
+    }
+    return;
+  }
+  ui.lockedId = null;
+  const list = currentList();
+  let selected = ui.selected[ui.activeTab];
+  if (!list.some((item) => item.id === selected)) {
+    ui.selected[ui.activeTab] = list[0]?.id ?? null;
+  }
+}
+
+function currentList() {
+  const data = ui.raw;
+  if (!data?.inDraft) return [];
+  return ui.activeTab === 'picks' ? data.picks || [] : data.banSuggestions || [];
+}
+
+function selectedItem() {
+  const list = currentList();
+  const id = ui.selected[ui.activeTab];
+  return list.find((item) => item.id === id) || list[0] || null;
+}
+
+function myLockedChampion(data = ui.raw) {
+  return (data?.draft?.allies || []).find((fighter) => fighter.isMe && fighter.championId) || null;
+}
+
+function renderDetail(data) {
+  const locked = myLockedChampion(data);
+  if (ui.activeTab === 'picks' && locked && !ui.selected.picks) {
+    const tier = locked.meta?.tierLabel;
+    const wr = locked.meta?.wr != null ? `${formatPercent(locked.meta.wr)} % WR` : '';
+    els.pickDetail.innerHTML = `
+      <div class="detail-head">
+        <span class="detail-portrait" style="background-image:url('/api/icon/${Number(locked.displayId)}')"></span>
+        <div>
+          <h3 class="detail-name">${esc(locked.displayName)}</h3>
+          <div class="detail-meta">${esc(locked.roleLabel || '—')}${tier ? ' · ' + esc(tier) : ''}${wr ? ' · ' + wr : ''}</div>
+        </div>
+        <div class="detail-score"><b>${esc(locked.meta?.tierLabel || '—')}</b><small>verrouillé</small></div>
+      </div>
+      <p class="locked-note">Votre pick est verrouillé. La draft continue : regardez les rôles adverses se préciser et surveillez les menaces de compo.</p>`;
+    return;
+  }
+
+  const item = selectedItem();
+  if (!item) {
+    els.pickDetail.innerHTML = `<div class="detail-empty">${ui.activeTab === 'bans'
+      ? 'Aucun ban à conseiller pour le moment.'
+      : 'Aucun pick disponible pour votre rôle.'}</div>`;
+    return;
+  }
+
+  if (ui.activeTab === 'bans') {
+    els.pickDetail.innerHTML = `<div class="detail-head">
+      <span class="detail-portrait" style="background-image:url('/api/icon/${Number(item.id)}')"></span>
+      <div>
+        <h3 class="detail-name">${esc(item.name)}</h3>
+        <div class="detail-meta">${esc(item.roleLabel || '—')}${item.tierLabel ? ' · ' + esc(item.tierLabel) : ''} · ban prioritaire</div>
+      </div>
+      <div class="detail-score"><b>${Math.round(item.score)}</b><small>priorité</small></div>
+    </div>
+    <ul class="detail-reasons">${(item.reasons || []).slice(0, 3).map((reason) => `<li class="detail-reason">${esc(reason)}</li>`).join('')}</ul>
+    ${item.protects ? `<p class="locked-note">Protège votre ${esc(item.protects.name)} d’un counter direct.</p>` : ''}`;
+    return;
+  }
+
+  const components = item.components || {};
+  const metaBits = [
+    item.roleLabel,
+    item.tierLabel,
+    item.winRate != null ? `${formatPercent(item.winRate)} % WR` : '',
+    item.games ? formatGames(item.games) : '',
+  ].filter(Boolean);
+  const reasons = (item.reasons || []).slice(0, 3);
+  els.pickDetail.innerHTML = `<div class="detail-head">
+      <span class="detail-portrait" style="background-image:url('/api/icon/${Number(item.id)}')"></span>
+      <div>
+        <h3 class="detail-name">${esc(item.name)}</h3>
+        <div class="detail-meta">${metaBits.map(esc).join(' · ')}</div>
+      </div>
+      <div class="detail-score"><b>${Math.round(item.score)}</b><small>efficacité /100</small></div>
+    </div>
+    <ul class="detail-reasons">${reasons.map((reason) => {
+      const tone = typeof reason === 'string' ? 'info' : reason.tone || 'info';
+      const text = typeof reason === 'string' ? reason : reason.text;
+      return `<li class="detail-reason ${esc(tone)}">${esc(text)}</li>`;
+    }).join('')}</ul>
+    <div class="detail-components">
+      ${[
+        ['Méta', components.meta],
+        ['Matchup', components.matchup],
+        ['Équipe', components.team],
+      ].map(([label, value]) => {
+        const safe = Math.max(0, Math.min(100, Number(value) || 0));
+        return `<div><div class="component-line"><span class="component-label">${label}</span><span class="component-value">${Math.round(safe)}</span></div><div class="component-bar"><span style="width:${safe}%"></span></div></div>`;
+      }).join('')}
+    </div>`;
+}
+
+// ------------------------------------------------------------------ shelf
+
+function renderShelf(data) {
+  const locked = myLockedChampion(data);
+  const list = currentList();
+  const isBan = ui.activeTab === 'bans';
+  els.recoTitle.textContent = isBan ? 'Bans prioritaires' : locked ? 'Votre pick' : 'Vos picks';
+  els.tabPicks.setAttribute('aria-selected', String(!isBan));
+  els.tabBans.setAttribute('aria-selected', String(isBan));
+  els.pickCount.textContent = locked ? '✓' : String((data.picks || []).length);
+  els.banCount.textContent = String((data.banSuggestions || []).length);
+  const canShowAll = !isBan && list.length > 0;
+  els.allPicksHead.hidden = !canShowAll;
+  els.allPicksHead.textContent = `Tous (${(data.picks || []).length})`;
+  els.prepickLine.hidden = true;
+  els.prepickLine.dataset.locked = '';
+
+  if (!isBan && locked) {
+    const fighter = myLockedChampion(data);
+    els.prepickLine.hidden = false;
+    els.prepickLine.dataset.locked = '1';
+    els.prepickLine.dataset.intent = '';
+    els.prepickLine.innerHTML = ui.selected.picks
+      ? `Revenir à votre pick <b>${esc(fighter.displayName)}</b>`
+      : `Votre pick <b>${esc(fighter.displayName)}</b> · verrouillé`;
+  }
+
+  const intentId = Number(data.draft?.myIntentId || 0);
+  if (!isBan && !locked && intentId) {
+    const intent = (data.picks || []).find((pick) => pick.id === intentId);
+    if (intent) {
+      const rank = (data.picks || []).findIndex((pick) => pick.id === intentId) + 1;
+      els.prepickLine.hidden = false;
+      els.prepickLine.dataset.intent = String(intentId);
+      els.prepickLine.innerHTML = `Pré-sélection <b>${esc(intent.name)}</b> · #${rank}/${data.picks.length} · ${Math.round(intent.score)} %`;
+    }
+  }
+
+  if (isBan) {
+    if (!list.length) {
+      els.recoBody.innerHTML = `<div class="shelf-empty"><span><b>Aucun ban à conseiller</b>Les rôles adverses encore ouverts ne présentent pas de menace claire.</span></div>`;
+      return;
+    }
+    els.recoBody.innerHTML = list.slice(0, 8).map((item) => pickCardHTML(item, { isBan, selected: item.id === ui.selected.bans })).join('');
+    return;
+  }
+
+  if (!list.length) {
+    els.recoBody.innerHTML = `<div class="shelf-empty"><span><b>Aucun pick disponible</b>Vérifiez le client et votre pool de champions.</span></div>`;
+    return;
+  }
+  els.recoBody.innerHTML = list.slice(0, 8).map((item) => pickCardHTML(item, {
+    isBan: false,
+    selected: item.id === ui.selected.picks,
+    intent: item.id === intentId,
+  })).join('');
+}
+
+function pickCardHTML(item, { isBan, selected, intent }) {
+  const tier = item.tierLabel || '';
+  const role = item.roleLabel || '';
+  return `<button class="pick-card ${isBan ? 'is-ban' : ''} ${selected ? 'is-selected' : ''} ${intent ? 'is-intent' : ''}"
+    type="button" data-pick="${Number(item.id)}" aria-pressed="${Boolean(selected)}"
+    title="${esc(item.name)} · efficacité ${Math.round(item.score)}/100${intent ? ' · pré-sélection' : ''}">
+    <span class="pick-art" style="background-image:url('/api/splash/${Number(item.id)}')"></span>
+    ${tier ? `<span class="pick-tier">${esc(tier)}</span>` : ''}
+    <span class="pick-eff">${Math.round(item.score)}<small>%</small></span>
+    <span class="pick-info">
+      <span class="pick-name">${esc(item.name)}</span>
+      <span class="pick-role">${esc(role)}${isBan ? ' · ban' : ''}</span>
+    </span>
+  </button>`;
+}
 
 function selectTab(tab) {
   if (ui.activeTab === tab) return;
   closePicker();
   ui.activeTab = tab;
-  renderTabs();
-  renderRecommendations();
+  ui.selected[tab] = null;
+  ensureSelection(ui.raw);
+  renderShelf(ui.raw);
+  renderDetail(ui.raw);
+  renderTabs(ui.raw);
 }
 
-function renderTabs() {
-  const data = ui.raw;
-  const myLocked = myLockedChampion(data);
-  const picks = data?.picks?.length || 0;
-  const bans = data?.banSuggestions?.length || 0;
+function renderTabs(data) {
+  const locked = myLockedChampion(data);
   els.tabPicks.setAttribute('aria-selected', String(ui.activeTab === 'picks'));
   els.tabBans.setAttribute('aria-selected', String(ui.activeTab === 'bans'));
-  els.pickCount.textContent = myLocked ? '✓' : String(picks);
-  els.banCount.textContent = String(bans);
-  const showAll = ui.activeTab === 'picks' && !myLocked && picks > 0;
-  els.allPicksHead.hidden = !showAll;
-  els.allPicksHead.textContent = `Tous (${picks})`;
-  els.recoTitle.textContent = ui.activeTab === 'picks'
-    ? (myLocked ? 'Votre pick' : 'Meilleurs picks')
-    : 'Bans prioritaires';
+  els.pickCount.textContent = locked ? '✓' : String((data.picks || []).length);
+  els.banCount.textContent = String((data.banSuggestions || []).length);
 }
 
-function currentList() {
-  const data = ui.raw;
-  if (!data) return [];
-  return ui.activeTab === 'picks' ? data.picks || [] : data.banSuggestions || [];
+function selectItem(id) {
+  if (!id) return;
+  ui.selected[ui.activeTab] = id;
+  renderShelf(ui.raw);
+  renderDetail(ui.raw);
 }
 
-function renderRecommendations() {
-  const data = ui.raw;
-  if (!data?.inDraft) return;
-
-  const myLocked = myLockedChampion(data);
-  if (myLocked && ui.activeTab === 'picks') {
-    els.recoBody.innerHTML = lockedPickHTML(myLocked);
-    renderTabs();
-    return;
-  }
-
-  const list = currentList();
-  const isBan = ui.activeTab === 'bans';
-
-  if (!list.length) {
-    els.recoBody.innerHTML = `<div class="empty-state"><b>${isBan ? 'Aucun ban à conseiller' : 'Aucun pick disponible'}</b>
-      ${isBan ? 'Aucun rôle adverse à menacer pour l’instant : les bans ne serviraient plus à rien.' : 'Vérifiez que le client est bien connecté et que votre pool de champions est chargé.'}</div>`;
-    return;
-  }
-
-  let selectedId = ui.selected[ui.activeTab];
-  if (!list.some((item) => item.id === selectedId)) {
-    selectedId = list[0].id;
-    ui.selected[ui.activeTab] = selectedId;
-  }
-  const selected = list.find((item) => item.id === selectedId);
-  const alternatives = list.filter((item) => item.id !== selectedId).slice(0, 4);
-  const context = isBan ? banContextHTML(data) : intentHTML(data, list);
-
-  els.recoBody.innerHTML = context
-    + heroHTML(selected, isBan, selected.id === list[0].id)
-    + alternativesHTML(alternatives, isBan);
-  renderTabs();
-}
-
-function banContextHTML(data) {
-  const me = (data.draft.allies || []).find((fighter) => fighter.isMe);
-  const targetId = me ? Number(me.championId || me.pickIntent || 0) : 0;
-  if (!targetId) {
-    return `<div class="ban-line is-empty">
-      <span class="ban-dot" aria-hidden="true"></span>
-      <span>Pré-sélectionnez un champion pour cibler ses counters.</span>
-    </div>`;
-  }
-
-  return `<div class="ban-line">
-    <span class="ban-dot" aria-hidden="true"></span>
-    <span>Bans pour protéger <b>${esc(me.displayName || 'votre champion')}</b></span>
-    <span class="ban-sub">${me.championId ? 'pick verrouillé' : 'pré-sélection'}</span>
-  </div>`;
-}
-
-function intentHTML(data, list) {
-  const intentId = Number(data.draft?.myIntentId || 0);
-  if (!intentId || data.draft?.myChampionId) return '';
-  const me = (data.draft.allies || []).find((fighter) => fighter.isMe);
-  const index = list.findIndex((pick) => pick.id === intentId);
-
-  if (index < 0) {
-    return `<div class="intent-line is-missing">
-      <span class="intent-dot" aria-hidden="true"></span>
-      <span class="intent-label">Pré-sélection</span>
-      <span class="intent-name">${esc(me?.displayName || 'Champion')}</span>
-      <span class="intent-rank">non évalué</span>
-    </div>`;
-  }
-
-  const pick = list[index];
-  return `<button class="intent-line" type="button" data-pick="${intentId}" title="Votre pré-sélection actuelle dans le client">
-    <span class="intent-dot" aria-hidden="true"></span>
-    <span class="intent-label">Pré-sélection</span>
-    <span class="intent-name">${esc(pick.name)}</span>
-    <span class="intent-rank">#${index + 1} / ${list.length}</span>
-    <span class="intent-score">${Math.round(pick.score)} %</span>
-    <span class="intent-chevron" aria-hidden="true">›</span>
-  </button>`;
-}
-
-function myLockedChampion(data) {
-  return (data?.draft?.allies || []).find((fighter) => fighter.isMe && fighter.championId) || null;
-}
-
-function lockedPickHTML(fighter) {
-  const id = fighter.championId || fighter.displayId;
-  const meta = [
-    fighter.roleLabel,
-    fighter.meta?.tierLabel,
-    fighter.damageType ? damageLabel(fighter.damageType) : '',
-    'verrouillé',
-  ].filter(Boolean).map(esc).join(' · ');
-  const win = fighter.meta?.wr != null
-    ? `${formatPercent(fighter.meta.wr)} % WR`
-    : '';
-
-  return `<article class="hero locked-hero">
-    <div class="hero-art" style="background-image:url('/api/splash/${Number(id)}')"></div>
-    <div class="hero-content">
-      <div class="hero-top">
-        ${portrait(id, fighter.displayName, 'hero-portrait')}
-        <div>
-          <h3>${esc(fighter.displayName)}</h3>
-          <div class="hero-sub">
-            <span class="hero-meta">${meta}</span>
-            ${win ? `<span class="hero-wr">${win}</span>` : ''}
-          </div>
-        </div>
-      </div>
-      <p class="locked-note">La draft continue. Suivez les picks adverses et le profil de compo ;
-      les recommandations de pick ne s’appliquent plus à votre rôle.</p>
-    </div>
-  </article>`;
-}
+// ------------------------------------------------------------------ liste complète
 
 function openPicker() {
   const data = ui.raw;
@@ -789,179 +996,53 @@ function renderPickerList(query) {
       ].filter(Boolean).join(' ');
       return `<button class="${classes}" type="button" data-pick="${pick.id}" role="listitem">
         <span class="picker-rank">${rank}</span>
-        ${portrait(pick.id, pick.name)}
-        <span class="picker-main">
-          <b>${esc(pick.name)}</b>
-          <small>${esc(tier + wr + (pick.roleLabel || ''))}</small>
-        </span>
+        <span class="portrait"><span class="portrait-letter">${esc(initials(pick.name))}</span><img src="/api/icon/${Number(pick.id)}" alt="" loading="lazy"></span>
+        <span class="picker-main"><b>${esc(pick.name)}</b><small>${esc(tier + wr + (pick.roleLabel || ''))}</small></span>
         ${pick.id === intentId ? '<span class="picker-tag">pré-sélection</span>' : ''}
         <span class="picker-score">${Math.round(pick.score)}<small>%</small></span>
       </button>`;
     }).join('');
   }
-
   els.pickerFoot.textContent = `${filtered.length} / ${list.length} champion(s) · `
-    + 'Efficacité = score composite sur 100 (méta, matchup, compo, maîtrise), pas un winrate.';
+    + 'Efficacité = score composite sur 100 (méta, matchup, compo), pas un winrate.';
 }
 
-function heroHTML(item, isBan, isTop) {
-  const score = Math.round(Number(item.score) || 0);
-  const reasons = (item.reasons || [])
-    .filter((reason) => {
-      const text = typeof reason === 'string' ? reason : reason.text;
-      return !/^Votre maîtrise/.test(text);
-    })
-    .slice(0, 3);
-  const reasonHTML = reasons.map((reason) => {
-    if (typeof reason === 'string') return `<li class="reason info">${esc(reason)}</li>`;
-    return `<li class="reason ${esc(reason.tone || 'info')}">${esc(reason.text)}</li>`;
-  }).join('');
+// ------------------------------------------------------------------ mises à jour
 
-  const metaBits = [];
-  if (item.roleLabel) metaBits.push(esc(item.roleLabel));
-  if (item.tierLabel) metaBits.push(esc(item.tierLabel));
-  if (item.damageType) metaBits.push(damageLabel(item.damageType));
-  if (item.masteryPoints) metaBits.push(`Maîtrise ${formatPoints(item.masteryPoints)}`);
-  const winLine = !isBan && item.winRate != null
-    ? `${formatPercent(item.winRate)} % WR${item.games ? ' · ' + formatGames(item.games) : ''}`
-    : '';
-
-  return `
-    <article class="hero ${isBan ? 'is-ban' : ''}">
-      <div class="hero-art" style="background-image:url('/api/splash/${item.id}')"></div>
-      <div class="hero-content">
-        <div class="hero-top">
-          ${portrait(item.id, item.name, 'hero-portrait')}
-          <div>
-            <h3>${esc(item.name)}</h3>
-            <div class="hero-sub">
-              <span class="hero-meta">${metaBits.join(' · ')}</span>
-              ${winLine ? `<span class="hero-wr">${winLine}</span>` : ''}
-            </div>
-          </div>
-          <div class="score-block">
-            <div class="score-orb" style="--pct:${Math.max(0, Math.min(100, score))}" title="Efficacité composite sur 100 — méta, matchup, compo, maîtrise" aria-label="${isBan ? 'Priorité' : 'Efficacité'} ${score} sur 100">
-              <span>${score}</span><small>%</small>
-            </div>
-            <span class="score-caption">${isBan ? 'priorité' : 'efficacité'}</span>
-          </div>
-        </div>
-        <ul class="reasons">${reasonHTML}</ul>
-        ${isBan ? '' : breakdownHTML(item)}
-      </div>
-    </article>`;
+async function triggerDataRefresh() {
+  if (ui.refreshBusy || ui.refreshStatus === 'running') return;
+  ui.refreshBusy = true;
+  els.railRefresh.disabled = true;
+  els.railDataState.textContent = 'maj…';
+  try {
+    const response = await fetch('/api/data/refresh', { method: 'POST' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+    showToast('Mise à jour des statistiques lancée — environ 40 s.');
+  } catch (error) {
+    showToast('Mise à jour impossible : ' + error.message);
+    els.railRefresh.disabled = false;
+  } finally {
+    ui.refreshBusy = false;
+  }
 }
 
-function alternativeSubtitle(item) {
-  const texts = (item.reasons || []).map((reason) => typeof reason === 'string' ? reason : reason.text).filter(Boolean);
-  const matchup = texts.find((text) => /^(Bon matchup|Counter)/.test(text));
-  if (matchup) return matchup;
-  if (item.masteryPoints) return `Maîtrise ${formatPoints(item.masteryPoints)} pts`;
-  if (item.tierLabel && item.winRate != null) return `${item.tierLabel} · ${formatPercent(item.winRate)} % WR`;
-  return texts[0] || item.roleLabel || '';
-}
-
-function breakdownHTML(item) {
-  const components = item.components || {};
-  const rows = [
-    ['Méta', components.meta],
-    ['Matchup', components.matchup],
-    ['Équipe', components.team],
-    ['Maîtrise', components.mastery],
-  ];
-  return `<div class="breakdown">${rows.map(([label, value]) => {
-    const safe = Math.max(0, Math.min(100, Number(value) || 0));
-    return `<div class="stat">
-      <div class="stat-line"><span class="stat-label">${label}</span><span class="stat-value">${Math.round(safe)}</span></div>
-      <div class="meter"><span style="width:${safe}%"></span></div>
-    </div>`;
-  }).join('')}</div>`;
-}
-
-function alternativesHTML(list, isBan) {
-  if (!list.length) return '';
-  const rows = list.map((item) => {
-    const score = Math.round(Number(item.score) || 0);
-    const sub = alternativeSubtitle(item);
-    return `<button class="alt ${isBan ? 'is-ban' : ''}" type="button" data-pick="${item.id}" aria-pressed="false">
-      ${portrait(item.id, item.name)}
-      <span class="alt-main">
-        <span class="alt-name">${esc(item.name)}</span>
-        <span class="alt-sub">${esc(sub)}</span>
-      </span>
-      <span class="alt-score">${score}<small>%</small></span>
-    </button>`;
-  }).join('');
-  return `<div class="alt-list">${rows}</div>`;
-}
-
-// ------------------------------------------------------------------ profil
-
-function profileHTML(profile) {
-  if (!profile || !profile.known) return '';
-  const damage = profile.damage;
-  if (!damage) return '';
-
-  const metrics = [
-    ['Frontline', profile.metrics?.frontline],
-    ['Engage', profile.metrics?.engage],
-    ['Dégâts', profile.metrics?.damage],
-    ['Util', profile.metrics?.utility],
-  ].map(([label, value]) => {
-    const safe = Math.max(0, Math.min(100, Number(value) || 0));
-    return `<div class="metric">
-      <span class="metric-label">${label}</span>
-      <b class="metric-value">${safe}</b>
-      <i class="metric-bar"><span style="width:${safe}%"></span></i>
-    </div>`;
-  }).join('');
-
-  return `<div class="team-profile">
-    <div class="damage-wrap">
-      <div class="damage-bar">
-        <span class="ap" style="width:${damage.magic}%"></span>
-        <span class="ad" style="width:${damage.physical}%"></span>
-      </div>
-      <div class="damage-legend">
-        <span class="ap">AP ${damage.magic} %</span>
-        <span class="ad">AD ${damage.physical} %</span>
-      </div>
-    </div>
-    <div class="profile-grid">${metrics}</div>
-  </div>`;
+async function openReleasePage() {
+  try {
+    const response = await fetch('/api/open-release', { method: 'POST' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+  } catch (error) {
+    const update = ui.raw?.appUpdate;
+    if (update?.url) window.open(update.url, '_blank', 'noopener');
+    else showToast('Impossible d’ouvrir la release : ' + error.message);
+  }
 }
 
 // ------------------------------------------------------------------ helpers
 
-function portrait(id, name, extraClass = '') {
-  if (!id) return '<span class="slot-empty-mark">—</span>';
-  return `<span class="portrait ${extraClass}">
-    <span class="portrait-letter">${esc(initials(name))}</span>
-    <img src="/api/icon/${Number(id)}" alt="${esc(name || 'Champion')}" loading="lazy" decoding="async">
-  </span>`;
-}
-
-function initials(name) {
-  const clean = String(name || '').replace(/[^A-Za-zÀ-ÿ0-9]/g, ' ').trim();
-  if (!clean) return '?';
-  return clean.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
-}
-
-function damageLabel(type) {
-  if (type === 'magic') return 'AP';
-  if (type === 'physical') return 'AD';
-  return 'Mixte';
-}
-
 function formatPercent(value) {
   return Number(value).toFixed(1).replace('.', ',');
-}
-
-function formatPoints(value) {
-  const n = Number(value) || 0;
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1).replace('.', ',') + ' M';
-  if (n >= 1000) return Math.round(n / 1000) + ' k';
-  return String(n);
 }
 
 function formatGames(value) {
@@ -979,6 +1060,16 @@ function formatDate(value) {
   }
 }
 
+function clock(value) {
+  return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
+}
+
+function initials(name) {
+  const clean = String(name || '').replace(/[^A-Za-zÀ-ÿ0-9]/g, ' ').trim();
+  if (!clean) return '?';
+  return clean.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+}
+
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -991,7 +1082,7 @@ function showToast(message) {
   els.toast.textContent = message;
   els.toast.hidden = false;
   clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(hideToast, 6000);
+  showToast.timer = setTimeout(() => hideToast(), 6000);
 }
 
 function hideToast() {

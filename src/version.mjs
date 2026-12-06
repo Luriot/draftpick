@@ -26,3 +26,20 @@ export function patchCheck(snapshotVersion, clientVersion, publicVersion) {
       : null,
   };
 }
+
+/** Compare deux versions semver simples (sans pré-release). */
+export function isNewerVersion(candidate, current) {
+  const clean = (value) => String(value || '')
+    .replace(/^v/i, '')
+    .split('-')[0]
+    .split('.')
+    .map((part) => Number.parseInt(part, 10))
+    .map((part) => (Number.isFinite(part) ? part : 0));
+  const a = clean(candidate);
+  const b = clean(current);
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] || 0) > (b[i] || 0)) return true;
+    if ((a[i] || 0) < (b[i] || 0)) return false;
+  }
+  return false;
+}
