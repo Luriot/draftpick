@@ -815,3 +815,12 @@ button { cursor: pointer; }
 .analysisboard { min-height: 210px; }
 
 .analysisboard { min-height: 210px; }
+
+/* Mode focus pendant la draft : on retire le chrome de navigation. */
+body.in-draft .topbar,
+body.in-draft .legal { display: none; }
+body.in-draft .workspace { grid-template-rows: minmax(0, 1fr); }
+body.in-draft .main { padding-top: 8px; }
+body.in-draft .demo-progress { display: none; }
+body.in-draft .turnbar:not(.is-me):not(.is-ban) #turnHint { display: none; }
+body.in-draft .turn-side .text-button { font-size: 10px; }

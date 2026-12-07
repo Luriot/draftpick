@@ -74,8 +74,9 @@ faudrait réécrire l’interface en natif.
 
 ## Ce que l'interface affiche
 
-- **Deck de draft DPM-like** : barre compacte en haut, deux équipes en portraits,
-  barre d’estimation de composition, radar et shelf de picks en bas.
+- **Deck de draft DPM-like** : en attente, une barre compacte en haut ; pendant
+  la draft, un mode focus masque la barre, le footer et le surplus de contrôles.
+  Deux équipes en portraits, estimation de composition, radar et shelf en bas.
 - **Votre équipe / l'équipe adverse** : rôles, picks, hovers, bans. Les rôles
   adverses sont **devinés** à partir des distributions de lanes, recalculés à
   chaque nouveau pick, et **ajustables à la main** par le sélecteur sous le
@@ -85,6 +86,9 @@ faudrait réécrire l’interface en natif.
   plus dans le classement**.
 - **Tous les picks** : le bouton `Tous (N)` ouvre la liste complète avec
   recherche et comparaison.
+- **Mode focus** : pendant la draft, le chrome de navigation et le footer
+  disparaissent. Les contrôles de démo (Rejouer/Quitter) passent dans l’en-tête
+  du draft ; les indications génériques sont masquées hors de ton tour.
 - **Pré-sélection** : le hover du client est évalué séparément (rang et
   efficacité) ; après verrouillage, la shelf reste consultable pour comparer.
 - L’efficacité est un **score composite /100**, pas un winrate. Le winrate de

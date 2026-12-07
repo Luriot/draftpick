@@ -39,7 +39,7 @@ Fond graphite presque noir, bleu et rouge uniquement pour les équipes, or discr
 - `.topboard` : deux équipes en cartes de 5 + carte d’estimation au centre.
 - `.analysisboard` : radar 206 px, détail du pick en 1fr, lecture des compos 278 px.
 - `.shelf` : 8 cartes de picks qui remplissent la hauteur restante.
-- La fenêtre cible est 1200×720 ; la mise en page reste lisible à 980 px et se réorganise sous 820 px.
+- La fenêtre cible est 1200×720. Pendant la draft, le mode focus masque la topbar, le footer et les contrôles non essentiels ; l’en-tête du draft garde titre, phase, timer et contrôles de démo.
 
 ## Components
 

@@ -71,6 +71,7 @@ function init() {
     demoBtn: $('#demoToggle'),
     demoLabel: $('#demoLabel'),
     demoReplay: $('#demoReplay'),
+    demoExit: $('#demoExit'),
     demoProgress: $('#demoProgress'),
     waitDemo: $('#waitDemo'),
     waiting: $('#waiting'),
@@ -119,6 +120,7 @@ function init() {
 
   els.demoBtn.addEventListener('click', () => setDemo(!ui.demo));
   els.demoReplay.addEventListener('click', resetDemo);
+  els.demoExit.addEventListener('click', () => setDemo(false));
   els.waitDemo.addEventListener('click', () => setDemo(true));
   els.releasesBtn.addEventListener('click', openReleasePage);
   els.appUpdateBtn.addEventListener('click', installUpdate);
@@ -239,6 +241,7 @@ function syncDemoButton() {
   els.demoBtn.classList.toggle('is-on', ui.demo);
   els.demoBtn.setAttribute('aria-pressed', String(ui.demo));
   els.demoReplay.hidden = !ui.demo;
+  els.demoExit.hidden = !ui.demo;
 }
 
 async function poll() {
@@ -469,6 +472,7 @@ function updateDemoProgress(data) {
 
 function showWaiting(data) {
   closePicker();
+  document.body.classList.remove('in-draft');
   els.waiting.hidden = false;
   els.draft.hidden = true;
   els.account.hidden = !data.summoner;
@@ -488,6 +492,7 @@ function showWaiting(data) {
 }
 
 function showDraft() {
+  document.body.classList.add('in-draft');
   els.waiting.hidden = true;
   els.draft.hidden = false;
   document.title = ui.raw?.demo ? 'DraftPick — démo' : 'DraftPick — draft en cours';
