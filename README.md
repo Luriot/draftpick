@@ -85,7 +85,7 @@ faudrait réécrire l’interface en natif.
   adverses sont **devinés** à partir des distributions de lanes, recalculés à
   chaque nouveau pick, et **ajustables à la main** par le sélecteur sous le
   portrait (Auto ou rôle forcé).
-- **Recommandations** : 8 picks du rôle avec leur efficacité /100 et, au clic,
+- **Recommandations** : 8 picks du rôle avec leur **impact estimé en %** et, au clic,
   les raisons et le détail **méta / matchup / équipe**. La **maîtrise ne pèse
   plus dans le classement**.
 - **Tous les picks** : le bouton `Tous (N)` ouvre la liste complète avec
@@ -94,8 +94,8 @@ faudrait réécrire l’interface en natif.
   disparaissent. Les contrôles de démo (Rejouer/Quitter) passent dans l’en-tête
   du draft ; les indications génériques sont masquées hors de ton tour.
 - **Pré-sélection** : le hover du client est évalué séparément (rang et
-  efficacité) ; après verrouillage, la shelf reste consultable pour comparer.
-- L’efficacité est un **score composite /100**, pas un winrate. Le winrate de
+  impact estimé) ; après verrouillage, la shelf reste consultable pour comparer.
+- L’impact est une **variation estimée de winrate** vs un pick neutre, pas un winrate garanti. Le winrate de
   lane reste affiché séparément.
 - **Barre de win** : une estimation heuristique de composition (WR de lane +
   équilibre de compo), clairement étiquetée « estimation », pas une prédiction.

@@ -676,16 +676,27 @@ function fighterCardHTML(fighter, isAlly) {
 }
 
 function winCardHTML(data) {
+  const me = myFighter(data);
+  const championId = Number(me?.displayId || 0);
+  const tier = me?.meta?.tierLabel || '';
+  const hero = championId
+    ? `<div class="your-pick-art" style="background-image:url('/api/portrait/${championId}'),url('/api/loading/${championId}'),url('/api/icon/${championId}')">
+        <span class="your-pick-role">${esc(me.roleLabel || '—')} · VOUS</span>
+        ${tier ? `<span class="your-pick-tier">${esc(tier)}</span>` : ''}
+        <span class="your-pick-name">${esc(me.displayName || 'Votre pick')}</span>
+      </div>`
+    : `<div class="your-pick-art is-empty"><span class="your-pick-role">Votre pick</span><span class="your-pick-empty">En attente de votre sélection</span></div>`;
+
   const estimate = data.winEstimate;
   if (!estimate) {
-    return `<span class="win-title">Estimation de compo</span>
+    return `${hero}<span class="win-title">Estimation de compo</span>
       <div class="win-values"><span class="win-value blue">—</span><span class="win-value red">—</span></div>
       <div class="win-bar"><span class="blue" style="width:50%"></span><span class="red" style="width:50%"></span></div>
       <p class="win-note">Pas encore assez de picks</p>`;
   }
   const blue = Math.max(0, Math.min(100, Number(estimate.blue) || 50));
   const red = 100 - blue;
-  return `<span class="win-title">Estimation de compo</span>
+  return `${hero}<span class="win-title">Estimation de compo</span>
     <div class="win-values">
       <span class="win-value blue">${blue}%</span>
       <span class="win-value red">${red}%</span>
@@ -810,6 +821,10 @@ function myLockedChampion(data = ui.raw) {
   return (data?.draft?.allies || []).find((fighter) => fighter.isMe && fighter.championId) || null;
 }
 
+function myFighter(data = ui.raw) {
+  return (data?.draft?.allies || []).find((fighter) => fighter.isMe) || null;
+}
+
 function renderDetail(data) {
   const locked = myLockedChampion(data);
   if (ui.activeTab === 'picks' && locked && !ui.selected.picks) {
@@ -850,7 +865,7 @@ function renderDetail(data) {
     return;
   }
 
-  const components = item.components || {};
+  const breakdown = item.impactBreakdown || {};
   const metaBits = [
     item.roleLabel,
     item.tierLabel,
@@ -864,7 +879,7 @@ function renderDetail(data) {
         <h3 class="detail-name">${esc(item.name)}</h3>
         <div class="detail-meta">${metaBits.map(esc).join(' · ')}</div>
       </div>
-      <div class="detail-score"><b>${Math.round(item.score)}</b><small>efficacité /100</small></div>
+      <div class="detail-score"><b class="${impactTone(item.impact)}">${formatImpact(item.impact)}</b><small>impact estimé</small></div>
     </div>
     <ul class="detail-reasons">${reasons.map((reason) => {
       const tone = typeof reason === 'string' ? 'info' : reason.tone || 'info';
@@ -873,14 +888,12 @@ function renderDetail(data) {
     }).join('')}</ul>
     <div class="detail-components">
       ${[
-        ['Méta', components.meta],
-        ['Matchup', components.matchup],
-        ['Équipe', components.team],
-      ].map(([label, value]) => {
-        const safe = Math.max(0, Math.min(100, Number(value) || 0));
-        return `<div><div class="component-line"><span class="component-label">${label}</span><span class="component-value">${Math.round(safe)}</span></div><div class="component-bar"><span style="width:${safe}%"></span></div></div>`;
-      }).join('')}
+        ['Matchup', breakdown.matchup],
+        ['Méta', breakdown.meta],
+        ['Équipe', breakdown.team],
+      ].map(([label, value]) => `<div class="component-line"><span class="component-label">${label}</span><span class="component-impact ${impactTone(value)}">${formatImpact(value)}</span></div>`).join('')}
     </div>`;
+
 }
 
 // ------------------------------------------------------------------ shelf
@@ -917,7 +930,7 @@ function renderShelf(data) {
       const rank = (data.picks || []).findIndex((pick) => pick.id === intentId) + 1;
       els.prepickLine.hidden = false;
       els.prepickLine.dataset.intent = String(intentId);
-      els.prepickLine.innerHTML = `Pré-sélection <b>${esc(intent.name)}</b> · #${rank}/${data.picks.length} · ${Math.round(intent.score)} %`;
+      els.prepickLine.innerHTML = `Pré-sélection <b>${esc(intent.name)}</b> · #${rank}/${data.picks.length} · ${formatImpact(intent.impact)}`;
     }
   }
 
@@ -944,12 +957,15 @@ function renderShelf(data) {
 function pickCardHTML(item, { isBan, selected, intent }) {
   const tier = item.tierLabel || '';
   const role = item.roleLabel || '';
+  const value = isBan ? String(Math.round(item.score)) : formatImpactValue(item.impact);
+  const unit = isBan ? '<small>/100</small>' : '<small>%</small>';
+  const tone = isBan ? '' : impactTone(item.impact);
   return `<button class="pick-card ${isBan ? 'is-ban' : ''} ${selected ? 'is-selected' : ''} ${intent ? 'is-intent' : ''}"
     type="button" data-pick="${Number(item.id)}" aria-pressed="${Boolean(selected)}"
-    title="${esc(item.name)} · efficacité ${Math.round(item.score)}/100${intent ? ' · pré-sélection' : ''}">
+    title="${esc(item.name)} · ${isBan ? `priorité ${Math.round(item.score)}/100` : `impact estimé ${formatImpact(item.impact)}`}${intent ? ' · pré-sélection' : ''}">
     <span class="pick-art" style="background-image:url('/api/portrait/${Number(item.id)}'),url('/api/loading/${Number(item.id)}'),url('/api/icon/${Number(item.id)}')"></span>
     ${tier ? `<span class="pick-tier">${esc(tier)}</span>` : ''}
-    <span class="pick-eff">${Math.round(item.score)}<small>%</small></span>
+    <span class="pick-eff ${tone}">${value}${unit}</span>
     <span class="pick-info">
       <span class="pick-name">${esc(item.name)}</span>
       <span class="pick-role">${esc(role)}${isBan ? ' · ban' : ''}</span>
@@ -1029,12 +1045,12 @@ function renderPickerList(query) {
         <span class="portrait"><span class="portrait-letter">${esc(initials(pick.name))}</span><img src="/api/icon/${Number(pick.id)}" alt="" loading="lazy"></span>
         <span class="picker-main"><b>${esc(pick.name)}</b><small>${esc(tier + wr + (pick.roleLabel || ''))}</small></span>
         ${pick.id === intentId ? '<span class="picker-tag">pré-sélection</span>' : ''}
-        <span class="picker-score">${Math.round(pick.score)}<small>%</small></span>
+        <span class="picker-score ${impactTone(pick.impact)}">${formatImpactValue(pick.impact)}<small>%</small></span>
       </button>`;
     }).join('');
   }
   els.pickerFoot.textContent = `${filtered.length} / ${list.length} champion(s) · `
-    + 'Efficacité = score composite sur 100 (méta, matchup, compo), pas un winrate.';
+    + 'Impact estimé = variation de winrate vs un pick neutre (matchup, compo, méta pondérée).';
 }
 
 // ------------------------------------------------------------------ mises à jour
@@ -1105,6 +1121,23 @@ function shortSource(source) {
 
 function authHeaders(extra = {}) {
   return ui.token ? { ...extra, 'x-draftpick-token': ui.token } : { ...extra };
+}
+
+function formatImpactValue(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}`;
+}
+
+function formatImpact(value) {
+  const text = formatImpactValue(value);
+  return text === '—' ? text : `${text} %`;
+}
+
+function impactTone(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n === 0) return '';
+  return n > 0 ? 'is-positive' : 'is-negative';
 }
 
 function formatPercent(value) {

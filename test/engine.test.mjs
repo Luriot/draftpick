@@ -169,6 +169,8 @@ test('les recommandations réelles sont cohérentes sur un draft de démo', () =
     assert.equal(pick.role, 'middle');
     assert.ok(!unavailable.has(pick.id), `${pick.name} ne devrait pas être proposé`);
     assert.ok(Number.isFinite(pick.score) && pick.score >= 0 && pick.score <= 100);
+    assert.ok(Number.isFinite(pick.impact) && pick.impact >= -2.5 && pick.impact <= 2.5);
+    assert.ok(pick.impactBreakdown && typeof pick.impactBreakdown.matchup === 'number');
     assert.ok(pick.reasons.length > 0);
     assert.equal(typeof pick.components.matchup, 'number');
   }

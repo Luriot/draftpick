@@ -284,9 +284,9 @@ npm start -- --lockfile "D:\Riot Games\League of Legends\lockfile"</code></pre>
           <b>estimation de composition</b> (barre bleue/rouge, heuristique explicitement étiquetée).</li>
         <li><b>Rôles adverses</b> : devinés d’après les distributions de lanes, recalculés à chaque pick.
           Un sélecteur sous chaque portrait permet de forcer un rôle ou de revenir à Auto.</li>
-        <li><b>Analyse</b> : radar des deux compos + détail du pick sélectionné (efficacité /100,
+        <li><b>Analyse</b> : radar des deux compos + détail du pick sélectionné (impact estimé, détail matchup/méta/compo,
           raisons, composantes méta / matchup / équipe) + besoins et menaces.</li>
-        <li><b>Shelf du bas</b> : 8 picks du rôle avec efficacité ; clic pour comparer, <b>Tous (N)</b>
+        <li><b>Shelf du bas</b> : 8 picks du rôle avec impact estimé ; clic pour comparer, <b>Tous (N)</b>
           pour la liste complète avec recherche. La maîtrise ne pèse pas dans le classement.</li>
       </ul>
 
@@ -440,7 +440,7 @@ npm start -- --lockfile "D:\Riot Games\League of Legends\lockfile"</code></pre>
       </div>
 
       <h3>Exemple de lecture (Fizz mid, démo Or II)</h3>
-      <p class="small">L’efficacité est un score composite /100 ; le winrate de lane est affiché séparément.</p>
+      <p class="small">L’impact est une variation estimée de winrate vs un pick neutre (matchup, compo, méta pondérée) ; le winrate de lane est affiché séparément.</p>
       <div class="score">
         <div class="score-row"><span class="label">Méta</span><span class="bar"><i style="width:76%"></i></span><span class="v">76</span></div>
         <div class="score-row"><span class="label">Matchup</span><span class="bar"><i style="width:52%"></i></span><span class="v">52</span></div>

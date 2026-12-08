@@ -5,8 +5,10 @@
  * Sortie : picks classés avec score décomposé, raisons lisibles, analyse des compos,
  *          et bans conseillés.
  *
- * Les scores sont sur 100. Le détail (méta / matchup / équipe / maîtrise) est
- * volontairement transparent : chaque point affiché doit pouvoir s'expliquer.
+ * Les picks exposent un impact en points de winrate (matchup / méta / compo),
+ * volontairement transparent : chaque dixième affiché doit pouvoir s'expliquer.
+ * Le score composite /100 reste disponible pour les usages internes (bans,
+ * estimation de compo), pas comme promesse de winrate.
  */
 
 import { ROLES, ROLE_LABELS } from './roles.mjs';
@@ -17,7 +19,12 @@ const TIER_BONUS = {
   'B+': -3, B: -5, C: -8, D: -10,
 };
 
-const WEIGHTS = { meta: 0.46, match: 0.34, team: 0.2 };
+const WEIGHTS = { meta: 0.3, match: 0.5, team: 0.2 };
+
+// Impact affiché : variation estimée de winrate (points de %) par rapport à un
+// pick neutre du rôle. Le matchup pèse le plus, la méta reste minoritaire.
+const IMPACT = { matchup: 0.5, meta: 0.3, team: 0.2 };
+const IMPACT_NO_MATCHUP = { meta: 0.65, team: 0.35 };
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -264,14 +271,18 @@ export function createEngine(data) {
         if (m) { const ec = champ(e.championId); matchupLines.push({ id: ec.id, name: ec.name, d: m.d, n: m.n }); }
       }
 
+      let matchupDelta = 0;
       let matchScore = 50;
       if (matchupLines.length) {
         let weighted = 0;
+        let confidenceSum = 0;
         for (const m of matchupLines) {
           const conf = clamp(Math.sqrt(m.n / 500), 0.25, 1);
           weighted += m.d * conf;
+          confidenceSum += conf;
         }
-        matchScore = clamp(50 + weighted * 5.2, 5, 95);
+        matchupDelta = confidenceSum ? weighted / confidenceSum : 0;
+        matchScore = clamp(50 + matchupDelta * 5.2, 5, 95);
       }
 
       const teamRes = teamScore(c, role, allyProfile, enemyProfile, needs);
@@ -290,6 +301,25 @@ export function createEngine(data) {
         matchScore * weights.match +
         teamRes.score * weights.team;
 
+      const roleAvg = lane ? (laneMeta[role]?.avgWr ?? globalAvgWr) : 0;
+      // Une lane avec 3 000 games ne doit pas dominer une lane avec 30 000.
+      const metaConfidence = lane ? clamp(Math.sqrt(lane.games / 20000), 0.25, 1) : 0;
+      const metaDelta = lane ? (lane.wr - roleAvg) * metaConfidence : 0;
+      const teamDelta = (teamRes.score - 50) / 8;
+      const impactWeights = matchupLines.length ? IMPACT : IMPACT_NO_MATCHUP;
+      const rawMatchup = matchupDelta * (impactWeights.matchup || 0);
+      const rawMeta = metaDelta * impactWeights.meta;
+      const rawTeam = teamDelta * impactWeights.team;
+      const rawImpact = rawMatchup + rawMeta + rawTeam;
+      // Plafond doux : on garde la variation, sans afficher des impacts irréalistes.
+      const impact = round1(2.5 * Math.tanh(rawImpact / 2.5));
+      const scale = rawImpact ? impact / rawImpact : 0;
+      const impactBreakdown = {
+        matchup: round1(rawMatchup * scale),
+        meta: round1(rawMeta * scale),
+        team: round1(rawTeam * scale),
+      };
+
       const laneForDisplay = lane ? { ...lane, role } : null;
       candidates.push({
         id: c.id,
@@ -304,6 +334,8 @@ export function createEngine(data) {
         damageType: c.damageType,
         attackType: c.attackType,
         score: round1(total),
+        impact,
+        impactBreakdown,
         components: {
           meta: round1(meta.score),
           matchup: round1(matchScore),
@@ -320,7 +352,7 @@ export function createEngine(data) {
       });
     }
 
-    candidates.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    candidates.sort((a, b) => b.impact - a.impact || b.score - a.score || a.name.localeCompare(b.name));
     return candidates.slice(0, limit);
   }
 
