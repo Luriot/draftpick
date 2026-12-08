@@ -435,7 +435,7 @@ export function createEngine(data) {
 
       const allyThreat = clamp(50 + counterThreat * 3.2, 0, 100);
       let score = canProtectMyPick
-        ? clamp(protectScore * 0.55 + bestMeta * 0.35 + allyThreat * 0.10, 0, 100)
+        ? clamp(protectScore * 0.72 + bestMeta * 0.18 + allyThreat * 0.10, 0, 100)
         : clamp(bestMeta * 0.68 + allyThreat * 0.32, 0, 100);
 
       // Ne pas recommander de bannir un top pick qu'on veut jouer.

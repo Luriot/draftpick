@@ -759,12 +759,24 @@ function normalizeSession(session) {
   const enemies = (session.theirTeam || []).map(fighter);
   const me = allies.find((a) => a.isMe);
   const timer = session.timer || {};
-  const remaining = Math.max(0, timer.adjustedTimeLeftInPhase ?? 0);
-  const actionable = timer.phase === 'BAN_PHASE' || timer.phase === 'PICK_PHASE';
-  const activePicks = active.filter((action) => action.type === 'pick');
-  const actionKey = timer.phase === 'PICK_PHASE'
-    ? activePicks.map((action) => `${action.actorCellId}:${action.type}`).sort().join('|')
+  // Le LCU expose la phase agrégée BAN_PICK. On dérive la sous-phase des
+  // actions réellement en cours, sinon les bans suggérés et l'onglet restent
+  // bloqués sur la phase de pick.
+  const activeBan = active.some((action) => action.type === 'ban');
+  const activePick = active.some((action) => action.type === 'pick');
+  const phase = activeBan
+    ? 'BAN_PHASE'
+    : activePick
+      ? 'PICK_PHASE'
+      : (timer.phase === 'BAN_PICK' ? 'BAN_PHASE' : (timer.phase || 'PLANNING'));
+  const actionable = phase === 'BAN_PHASE' || phase === 'PICK_PHASE';
+  const actionKey = active.length
+    ? active.map((action) => `${action.actorCellId}:${action.type}:${action.id}`).sort().join('|')
     : String(timer.phase || '');
+  // internalNow permet de retirer le temps déjà écoulé depuis le snapshot LCU.
+  const lcuNow = Number(timer.internalNowInEpochMs || 0);
+  const age = lcuNow > 0 && lcuNow <= Date.now() ? Math.min(5000, Date.now() - lcuNow) : 0;
+  const remaining = Math.max(0, Number(timer.adjustedTimeLeftInPhase ?? 0) - age);
 
   return {
     myRole: me?.role || null,
@@ -775,7 +787,7 @@ function normalizeSession(session) {
       allies: (session.bans?.myTeamBans || []).filter((id) => id > 0),
       enemies: (session.bans?.theirTeamBans || []).filter((id) => id > 0),
     },
-    phase: timer.phase || 'PLANNING',
+    phase,
     actionKey,
     remainingMs: remaining,
     totalMs: timer.totalTimeInPhase || 0,

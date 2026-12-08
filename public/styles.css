@@ -412,7 +412,18 @@ button { cursor: pointer; }
 .legend-dot { width: 5px; height: 5px; border-radius: 50%; }
 .legend-dot.blue { background: var(--blue); }
 .legend-dot.red { background: var(--red); }
-.detail-panel { display: flex; flex-direction: column; gap: 6px; }
+.detail-panel { position: relative; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+.detail-splash {
+  position: absolute; inset: 0; z-index: 0;
+  background-size: cover; background-position: center 26%;
+  opacity: 0.5;
+}
+.detail-splash::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(9, 14, 22, 0.9) 0%, rgba(9, 14, 22, 0.55) 58%, rgba(9, 14, 22, 0.7) 100%),
+              linear-gradient(0deg, rgba(9, 14, 22, 0.7) 0%, transparent 55%);
+}
+.detail-panel > *:not(.detail-splash) { position: relative; z-index: 1; }
 .detail-head { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .detail-portrait {
   width: 42px; height: 42px; border-radius: 5px; border: 1px solid var(--line-strong);

@@ -523,7 +523,7 @@ function setDeadline(remainingMs, totalMs, forceReset = false) {
   // Le LCU peut faire varier adjustedTimeLeftInPhase de ~1 s. On ne resynchronise
   // que sur une nouvelle action (forceReset / clockKey) ou un vrai saut d'horloge,
   // jamais sur le jitter 29↔30 : le compte à rebours local reste monotone.
-  const jumped = localLeft == null || forceReset || left > localLeft + 3000 || left < localLeft - 2500;
+  const jumped = localLeft == null || forceReset || left > localLeft + 1500 || left < localLeft - 1500;
   if (jumped) {
     ui.deadline = Date.now() + left;
     ui.totalMs = Math.max(totalMs || 0, left, 1);
@@ -825,12 +825,19 @@ function myFighter(data = ui.raw) {
   return (data?.draft?.allies || []).find((fighter) => fighter.isMe) || null;
 }
 
+function detailSplashHTML(id) {
+  const championId = Number(id);
+  return championId > 0
+    ? `<div class="detail-splash" style="background-image:url('/api/splash/${championId}')"></div>`
+    : '';
+}
+
 function renderDetail(data) {
   const locked = myLockedChampion(data);
   if (ui.activeTab === 'picks' && locked && !ui.selected.picks) {
     const tier = locked.meta?.tierLabel;
     const wr = locked.meta?.wr != null ? `${formatPercent(locked.meta.wr)} % WR` : '';
-    els.pickDetail.innerHTML = `
+    els.pickDetail.innerHTML = `${detailSplashHTML(locked.displayId)}
       <div class="detail-head">
         <span class="detail-portrait" style="background-image:url('/api/icon/${Number(locked.displayId)}')"></span>
         <div>
@@ -852,7 +859,7 @@ function renderDetail(data) {
   }
 
   if (ui.activeTab === 'bans') {
-    els.pickDetail.innerHTML = `<div class="detail-head">
+    els.pickDetail.innerHTML = `${detailSplashHTML(item.id)}<div class="detail-head">
       <span class="detail-portrait" style="background-image:url('/api/icon/${Number(item.id)}')"></span>
       <div>
         <h3 class="detail-name">${esc(item.name)}</h3>
@@ -873,7 +880,7 @@ function renderDetail(data) {
     item.games ? formatGames(item.games) : '',
   ].filter(Boolean);
   const reasons = (item.reasons || []).slice(0, 3);
-  els.pickDetail.innerHTML = `<div class="detail-head">
+  els.pickDetail.innerHTML = `${detailSplashHTML(item.id)}<div class="detail-head">
       <span class="detail-portrait" style="background-image:url('/api/icon/${Number(item.id)}')"></span>
       <div>
         <h3 class="detail-name">${esc(item.name)}</h3>
@@ -902,7 +909,10 @@ function renderShelf(data) {
   const locked = myLockedChampion(data);
   const list = currentList();
   const isBan = ui.activeTab === 'bans';
-  els.recoTitle.textContent = isBan ? 'Bans prioritaires' : locked ? 'Votre pick' : 'Vos picks';
+  const target = myFighter(data);
+  els.recoTitle.textContent = isBan
+    ? (target?.displayName ? `Bans pour protéger ${target.displayName}` : 'Bans prioritaires')
+    : locked ? 'Votre pick' : 'Vos picks';
   els.tabPicks.setAttribute('aria-selected', String(!isBan));
   els.tabBans.setAttribute('aria-selected', String(isBan));
   els.pickCount.textContent = locked ? '✓' : String((data.picks || []).length);
