@@ -46,6 +46,7 @@ const ui = {
   refreshBusy: false,
   updateBusy: false,
   lockedId: null,
+  localPickId: 0,
 };
 
 const els = {};
@@ -329,10 +330,15 @@ function applyState(data) {
   }
 
   if (data.inDraft) {
-    if (newTurn && data.phase.myTurn) {
-      ui.activeTab = data.phase.myActionType === 'ban' ? 'bans' : 'picks';
-      ui.selected[ui.activeTab] = null;
+    if (newTurn) {
+      ui.selected.picks = null;
+      if (data.phase.myTurn) {
+        ui.activeTab = data.phase.myActionType === 'ban' ? 'bans' : 'picks';
+        ui.selected[ui.activeTab] = null;
+      }
     } else if (phaseChanged) {
+      ui.selected.picks = null;
+      ui.selected.bans = null;
       if (phaseId === 'BAN_PHASE') ui.activeTab = 'bans';
       else if (phaseId === 'PICK_PHASE' || phaseId === 'FINALIZATION') ui.activeTab = 'picks';
     }
@@ -676,27 +682,16 @@ function fighterCardHTML(fighter, isAlly) {
 }
 
 function winCardHTML(data) {
-  const me = myFighter(data);
-  const championId = Number(me?.displayId || 0);
-  const tier = me?.meta?.tierLabel || '';
-  const hero = championId
-    ? `<div class="your-pick-art" style="background-image:url('/api/portrait/${championId}'),url('/api/loading/${championId}'),url('/api/icon/${championId}')">
-        <span class="your-pick-role">${esc(me.roleLabel || '—')} · VOUS</span>
-        ${tier ? `<span class="your-pick-tier">${esc(tier)}</span>` : ''}
-        <span class="your-pick-name">${esc(me.displayName || 'Votre pick')}</span>
-      </div>`
-    : `<div class="your-pick-art is-empty"><span class="your-pick-role">Votre pick</span><span class="your-pick-empty">En attente de votre sélection</span></div>`;
-
   const estimate = data.winEstimate;
   if (!estimate) {
-    return `${hero}<span class="win-title">Estimation de compo</span>
+    return `<span class="win-title">Estimation de compo</span>
       <div class="win-values"><span class="win-value blue">—</span><span class="win-value red">—</span></div>
       <div class="win-bar"><span class="blue" style="width:50%"></span><span class="red" style="width:50%"></span></div>
       <p class="win-note">Pas encore assez de picks</p>`;
   }
   const blue = Math.max(0, Math.min(100, Number(estimate.blue) || 50));
   const red = 100 - blue;
-  return `${hero}<span class="win-title">Estimation de compo</span>
+  return `<span class="win-title">Estimation de compo</span>
     <div class="win-values">
       <span class="win-value blue">${blue}%</span>
       <span class="win-value red">${red}%</span>
@@ -789,6 +784,12 @@ function compHTML(analysis) {
 
 function ensureSelection(data) {
   if (!data?.inDraft) return;
+  const local = myFighter(data);
+  const localPickId = Number(local?.displayId || 0);
+  if (localPickId !== ui.localPickId) {
+    ui.localPickId = localPickId;
+    if (ui.activeTab === 'picks') ui.selected.picks = null;
+  }
   const locked = myLockedChampion(data);
   if (locked && ui.activeTab === 'picks') {
     if (ui.lockedId !== locked.championId) {
@@ -799,9 +800,13 @@ function ensureSelection(data) {
   }
   ui.lockedId = null;
   const list = currentList();
-  let selected = ui.selected[ui.activeTab];
+  const selected = ui.selected[ui.activeTab];
   if (!list.some((item) => item.id === selected)) {
-    ui.selected[ui.activeTab] = list[0]?.id ?? null;
+    // Le panneau central montre le pick du client par défaut ; une carte de
+    // recommandation ne prend sa place qu'après un clic explicite.
+    ui.selected[ui.activeTab] = (ui.activeTab === 'picks' && localPickId)
+      ? null
+      : (list[0]?.id ?? null);
   }
 }
 
@@ -814,7 +819,7 @@ function currentList() {
 function selectedItem() {
   const list = currentList();
   const id = ui.selected[ui.activeTab];
-  return list.find((item) => item.id === id) || list[0] || null;
+  return id ? (list.find((item) => item.id === id) || null) : null;
 }
 
 function myLockedChampion(data = ui.raw) {
@@ -833,20 +838,24 @@ function detailSplashHTML(id) {
 }
 
 function renderDetail(data) {
-  const locked = myLockedChampion(data);
-  if (ui.activeTab === 'picks' && locked && !ui.selected.picks) {
-    const tier = locked.meta?.tierLabel;
-    const wr = locked.meta?.wr != null ? `${formatPercent(locked.meta.wr)} % WR` : '';
-    els.pickDetail.innerHTML = `${detailSplashHTML(locked.displayId)}
+  const local = myFighter(data);
+  const localPickId = Number(local?.displayId || 0);
+  if (ui.activeTab === 'picks' && localPickId && !ui.selected.picks) {
+    const tier = local.meta?.tierLabel;
+    const wr = local.meta?.wr != null ? `${formatPercent(local.meta.wr)} % WR` : '';
+    const locked = Boolean(local.championId);
+    els.pickDetail.innerHTML = `${detailSplashHTML(localPickId)}
       <div class="detail-head">
-        <span class="detail-portrait" style="background-image:url('/api/icon/${Number(locked.displayId)}')"></span>
+        <span class="detail-portrait" style="background-image:url('/api/icon/${localPickId}')"></span>
         <div>
-          <h3 class="detail-name">${esc(locked.displayName)}</h3>
-          <div class="detail-meta">${esc(locked.roleLabel || '—')}${tier ? ' · ' + esc(tier) : ''}${wr ? ' · ' + wr : ''}</div>
+          <h3 class="detail-name">${esc(local.displayName)}</h3>
+          <div class="detail-meta">${esc(local.roleLabel || '—')}${tier ? ' · ' + esc(tier) : ''}${wr ? ' · ' + wr : ''}</div>
         </div>
-        <div class="detail-score"><b>${esc(locked.meta?.tierLabel || '—')}</b><small>verrouillé</small></div>
+        <div class="detail-score"><b class="is-local">${locked ? 'VOTRE PICK' : 'PRÉ-SÉLECTION'}</b><small>${locked ? 'verrouillé' : 'en cours'}</small></div>
       </div>
-      <p class="locked-note">Votre pick est verrouillé. La draft continue : regardez les rôles adverses se préciser et surveillez les menaces de compo.</p>`;
+      <p class="locked-note">${locked
+        ? 'Votre pick est verrouillé. La draft continue : regardez les rôles adverses se préciser et surveillez les menaces de compo.'
+        : 'Ce que vous prélockez dans le client apparaît ici, avant même la validation. Cliquez une carte de recommandation pour comparer sans perdre votre pick.'}</p>`;
     return;
   }
 
@@ -1004,7 +1013,13 @@ function renderTabs(data) {
 
 function selectItem(id) {
   if (!id) return;
-  ui.selected[ui.activeTab] = id;
+  const localPickId = Number(myFighter(ui.raw)?.displayId || 0);
+  const alreadySelected = ui.selected[ui.activeTab] === id;
+  if (ui.activeTab === 'picks' && alreadySelected && localPickId) {
+    ui.selected.picks = null;
+  } else {
+    ui.selected[ui.activeTab] = id;
+  }
   renderShelf(ui.raw);
   renderDetail(ui.raw);
 }
