@@ -53,13 +53,17 @@ npm run app:build   # exécutable portable : src-tauri/target/release/draftpick.
 npm run app:bundle  # installateur NSIS + ressources
 ```
 
-- Au lancement, l’app démarre le serveur Node local si le port `4711` est libre,
-  attend qu’il réponde, puis ouvre la fenêtre. Si un serveur tourne déjà, elle le
-  réutilise. Elle arrête uniquement le serveur qu’elle a démarré.
+- Au lancement, l’app démarre **son propre** serveur Node sur un port loopback
+  aléatoire et attend un **handshake à nonce** avant d’ouvrir la fenêtre. Elle ne
+  réutilise plus un listener déjà présent sur `4711`. L’API de cette instance
+  exige le jeton de lancement ; le serveur est arrêté à la fermeture.
 - **Fenêtre normale**, décorée, sans always-on-top ni forçage au premier plan ;
   ce n’est pas un overlay.
 - Node.js doit être installé et accessible (`DRAFTPICK_NODE` permet de pointer
   `node.exe`). Journal du serveur : `%TEMP%\draftpick-server.log`.
+- Le serveur navigateur (`npm start`) reste sur `127.0.0.1:4711` et applique un
+  contrôle Host/Origin, l’interdiction du framing et des en-têtes de sécurité ;
+  il n’expose pas de jeton Tauri.
 - Pour construire l’app : Rust stable + Visual Studio Build Tools (C++). WebView2
   est requis à l’exécution.
 - L’exécutable lancé depuis le dépôt utilise les fichiers du projet ; la version
@@ -112,7 +116,8 @@ faudrait réécrire l’interface en natif.
   télécharge l’installeur officiel, vérifie son SHA-256 et le lance. L’installeur
   met à niveau en place : **pas besoin de désinstaller l’ancienne version**. Le
   flux reste interactif (l’installeur doit être suivi) ; pas d’installation
-  silencieuse.
+  silencieuse. Le SHA-256 provient de la même release et ne remplace pas une
+  signature de l’éditeur ; l’installeur reste non signé.
 - **Rôle manuel** : en blind pick / sans rôle assigné, un sélecteur apparaît
   pour choisir la lane à évaluer ; les recommandations et les bans s’y adaptent.
 

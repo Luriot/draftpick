@@ -15,7 +15,15 @@ function readEnemyOverrides() {
   }
 }
 
+function readDesktopToken() {
+  const match = location.hash.match(/(?:^#|&)token=([A-Za-z0-9_-]{16,})/);
+  if (!match) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return match[1];
+}
+
 const ui = {
+  token: readDesktopToken(),
   demo: localStorage.getItem('drafter.demo') === '1',
   demoStart: Date.now(),
   raw: null,
@@ -259,7 +267,10 @@ async function poll() {
       .map(([cellId, role]) => `${cellId}:${role}`);
     if (enemyOverrides.length) params.set('enemyRoles', enemyOverrides.join(','));
     const query = params.toString();
-    const response = await fetch('/api/state' + (query ? '?' + query : ''), { cache: 'no-store' });
+    const response = await fetch('/api/state' + (query ? '?' + query : ''), {
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
     if (!data.ok) throw new Error(data.error || 'Réponse invalide');
@@ -645,7 +656,7 @@ function fighterCardHTML(fighter, isAlly) {
   }
   const roleSelect = !isAlly && hasChampion
     ? `<label class="enemy-role-control" title="${esc(roleTitle)} — ajuster si l’estimation est fausse">
-        <select data-cell-id="${fighter.cellId}" aria-label="Rôle estimé de ${esc(fighter.displayName || 'ce champion')}">
+        <select data-cell-id="${Number(fighter.cellId) || 0}" aria-label="Rôle estimé de ${esc(fighter.displayName || 'ce champion')}">
           ${ROLE_OPTIONS.map(([value, label]) => `<option value="${value}" ${role && value === role ? 'selected' : ''}>${label}</option>`).join('')}
         </select>
       </label>`
@@ -1013,7 +1024,7 @@ function renderPickerList(query) {
         pick.id === selectedId ? 'is-selected' : '',
         pick.id === intentId ? 'is-intent' : '',
       ].filter(Boolean).join(' ');
-      return `<button class="${classes}" type="button" data-pick="${pick.id}" role="listitem">
+      return `<button class="${classes}" type="button" data-pick="${Number(pick.id)}" role="listitem">
         <span class="picker-rank">${rank}</span>
         <span class="portrait"><span class="portrait-letter">${esc(initials(pick.name))}</span><img src="/api/icon/${Number(pick.id)}" alt="" loading="lazy"></span>
         <span class="picker-main"><b>${esc(pick.name)}</b><small>${esc(tier + wr + (pick.roleLabel || ''))}</small></span>
@@ -1034,7 +1045,7 @@ async function triggerDataRefresh() {
   els.railRefresh.disabled = true;
   els.railDataState.textContent = 'maj…';
   try {
-    const response = await fetch('/api/data/refresh', { method: 'POST' });
+    const response = await fetch('/api/data/refresh', { method: 'POST', headers: authHeaders() });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
     showToast('Mise à jour des statistiques lancée — environ 40 s.');
@@ -1052,7 +1063,7 @@ async function installUpdate() {
   els.appUpdateBtn.disabled = true;
   els.appUpdateVersion.textContent = '…';
   try {
-    const response = await fetch('/api/install-update', { method: 'POST' });
+    const response = await fetch('/api/install-update', { method: 'POST', headers: authHeaders() });
     const payload = await response.json().catch(() => ({}));
     if (payload.mode === 'manual') {
       window.open(payload.url || ui.raw?.appUpdate?.url, '_blank', 'noopener');
@@ -1073,7 +1084,7 @@ async function installUpdate() {
 
 async function openReleasePage() {
   try {
-    const response = await fetch('/api/open-release', { method: 'POST' });
+    const response = await fetch('/api/open-release', { method: 'POST', headers: authHeaders() });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
   } catch (error) {
@@ -1090,6 +1101,10 @@ function shortSource(source) {
     .replace('Riot Data Dragon', 'DDragon')
     .replace('CommunityDragon', 'CDragon')
     .replaceAll(' · ', ' / ');
+}
+
+function authHeaders(extra = {}) {
+  return ui.token ? { ...extra, 'x-draftpick-token': ui.token } : { ...extra };
 }
 
 function formatPercent(value) {

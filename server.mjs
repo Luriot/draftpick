@@ -30,6 +30,8 @@ const PORT = Number(args.port || process.env.PORT || 4711);
 const HOST = args.host || '127.0.0.1';
 const APP_VERSION = process.env.DRAFTPICK_VERSION || JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const RELEASES_URL = 'https://github.com/Luriot/draftpick/releases/latest';
+const API_TOKEN = process.env.DRAFTPICK_TOKEN || null;
+const HANDSHAKE_FILE = process.env.DRAFTPICK_HANDSHAKE || null;
 
 let data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
 let byId = new Map(data.champions.map((c) => [c.id, c]));
@@ -126,15 +128,25 @@ function readRankMatchupPack(bracket) {
   }
 }
 
+const MATCHUP_LANES = new Set(['top', 'jungle', 'middle', 'bottom', 'support']);
+
 function mergeRankMatchups(base, pack) {
-  const merged = {};
+  // Objet sans prototype : une clé __proto__/constructor d'un pack ne peut pas
+  // modifier Object.prototype.
+  const merged = Object.create(null);
   for (const [championId, lanes] of Object.entries(base || {})) {
-    merged[championId] = {};
-    for (const [lane, entry] of Object.entries(lanes || {})) merged[championId][lane] = { ...entry };
+    if (!/^\d+$/.test(championId) || !lanes || typeof lanes !== 'object') continue;
+    merged[championId] = Object.create(null);
+    for (const [lane, entry] of Object.entries(lanes)) {
+      if (!MATCHUP_LANES.has(lane) || !entry || typeof entry !== 'object') continue;
+      merged[championId][lane] = { ...entry };
+    }
   }
   for (const [championId, lanes] of Object.entries(pack || {})) {
-    merged[championId] ||= {};
-    for (const [lane, entry] of Object.entries(lanes || {})) {
+    if (!/^\d+$/.test(championId) || !lanes || typeof lanes !== 'object') continue;
+    merged[championId] ||= Object.create(null);
+    for (const [lane, entry] of Object.entries(lanes)) {
+      if (!MATCHUP_LANES.has(lane) || !entry || typeof entry !== 'object') continue;
       merged[championId][lane] = { ...(merged[championId][lane] || {}), ...entry };
     }
   }
@@ -274,7 +286,8 @@ function openReleasePage() {
   if (!url.startsWith('https://github.com/Luriot/draftpick/releases/')) return false;
   const opts = { detached: true, stdio: 'ignore', windowsHide: true };
   if (process.platform === 'win32') {
-    spawn('cmd', ['/c', 'start', '', url], opts).unref();
+    // No cmd /c: the release URL is data, not part of a shell command line.
+    spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], opts).unref();
   } else if (process.platform === 'darwin') {
     spawn('open', [url], opts).unref();
   } else {
@@ -308,6 +321,10 @@ async function installUpdate({ dry = false } = {}) {
 
   const response = await fetch(update.installerUrl, { signal: AbortSignal.timeout(120_000) });
   if (!response.ok) throw new Error(`Téléchargement impossible (HTTP ${response.status})`);
+  const finalUrl = new URL(response.url);
+  const finalTrusted = finalUrl.protocol === 'https:'
+    && (finalUrl.hostname === 'github.com' || finalUrl.hostname.endsWith('.githubusercontent.com'));
+  if (!finalTrusted) throw new Error('Redirection de téléchargement non autorisée');
   const bytes = Buffer.from(await response.arrayBuffer());
 
   if (update.checksumUrl && trustedReleaseUrl(update.checksumUrl)) {
@@ -323,8 +340,12 @@ async function installUpdate({ dry = false } = {}) {
     throw new Error('Checksum de release introuvable');
   }
 
-  const installerPath = path.join(os.tmpdir(), `DraftPick-${update.latest}-setup.exe`);
-  await fs.promises.writeFile(installerPath, bytes);
+  const safeVersion = String(update.latest || 'update').replace(/[^0-9A-Za-z._-]/g, '_');
+  const installerPath = path.join(
+    os.tmpdir(),
+    `DraftPick-${safeVersion}-${crypto.randomBytes(6).toString('hex')}-setup.exe`,
+  );
+  await fs.promises.writeFile(installerPath, bytes, { flag: 'wx', mode: 0o600 });
   if (dry) return { ok: true, dry: true, bytes: bytes.length, path: installerPath };
 
   spawn(installerPath, [], {
@@ -470,10 +491,70 @@ const GAMEFLOW_LABELS = {
   EndOfGame: 'Fin de partie',
 };
 
+function timingSafeEqualText(left, right) {
+  const a = Buffer.from(String(left));
+  const b = Buffer.from(String(right));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function allowedHost(req) {
+  const host = String(req.headers.host || '').toLowerCase();
+  return host === `127.0.0.1:${PORT}` || host === `localhost:${PORT}`;
+}
+
+function allowedOrigin(req) {
+  const origin = String(req.headers.origin || '').toLowerCase();
+  if (origin === `http://127.0.0.1:${PORT}` || origin === `http://localhost:${PORT}`) return true;
+  // Some same-origin POSTs omit Origin; Sec-Fetch-Site is browser-generated.
+  return !origin && String(req.headers['sec-fetch-site'] || '').toLowerCase() === 'same-origin';
+}
+
+function hasApiToken(req) {
+  if (!API_TOKEN) return true;
+  return timingSafeEqualText(req.headers['x-draftpick-token'] || '', API_TOKEN);
+}
+
+function requiresApiToken(pathname) {
+  return pathname === '/api/state'
+    || pathname === '/api/data/refresh'
+    || pathname === '/api/open-release'
+    || pathname === '/api/install-update';
+}
+
+function securityHeaders(extra = {}) {
+  return {
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'x-frame-options': 'DENY',
+    'content-security-policy': "frame-ancestors 'none'",
+    'cross-origin-resource-policy': 'same-origin',
+    ...extra,
+  };
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = decodeURIComponent(url.pathname);
+
+    // Le service est strictement loopback : un Host étranger est une tentative
+    // de DNS rebinding, même si TCP a atteint 127.0.0.1.
+    if (!allowedHost(req)) return sendText(res, 403, 'Hôte non autorisé');
+    // Un appel API depuis une origine web tierce est refusé ; le client local
+    // (curl, Tauri) peut ne pas envoyer Sec-Fetch-Site.
+    const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+    if (pathname.startsWith('/api/') && fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+      return sendText(res, 403, 'Origine non autorisée');
+    }
+    if (pathname.startsWith('/api/') && requiresApiToken(pathname) && !hasApiToken(req)) {
+      return sendJson(res, { ok: false, error: 'Jeton local requis' }, 401);
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && pathname.startsWith('/api/') && !allowedOrigin(req)) {
+      return sendJson(res, { ok: false, error: 'Origine non autorisée' }, 403);
+    }
+    if (pathname === '/api/state' && req.method !== 'GET' && req.method !== 'HEAD') {
+      return sendJson(res, { ok: false, error: 'Méthode non autorisée' }, 405);
+    }
 
     if (pathname === '/api/data/refresh' && req.method === 'POST') {
       if (!startDataRefresh()) {
@@ -839,12 +920,10 @@ function serveStatic(res, pathname) {
   fs.stat(file, (err, stat) => {
     if (err || !stat.isFile()) return sendText(res, 404, 'Fichier introuvable');
     const ext = path.extname(file).toLowerCase();
-    res.writeHead(200, {
+    res.writeHead(200, securityHeaders({
       'content-type': MIME[ext] || 'application/octet-stream',
       'cache-control': 'no-cache',
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
-    });
+    }));
     fs.createReadStream(file).pipe(res);
   });
 }
@@ -852,9 +931,15 @@ function serveStatic(res, pathname) {
 async function serveLcuImage(res, kind, id) {
   if (!Number.isInteger(id) || id <= 0) return sendText(res, 400, 'Identifiant invalide');
   const cache = kind === 'champion' ? iconCache : profileIconCache;
+  const safeType = (type) => (String(type || '').toLowerCase().startsWith('image/')
+    ? String(type)
+    : 'application/octet-stream');
   const cached = cache.get(id);
   if (cached) {
-    res.writeHead(200, { 'content-type': cached.type, 'cache-control': 'public, max-age=86400' });
+    res.writeHead(200, securityHeaders({
+      'content-type': safeType(cached.type),
+      'cache-control': 'public, max-age=86400',
+    }));
     return res.end(cached.body);
   }
 
@@ -864,7 +949,10 @@ async function serveLcuImage(res, kind, id) {
       if (image) {
         if (cache.size > 500) cache.clear();
         cache.set(id, image);
-        res.writeHead(200, { 'content-type': image.type, 'cache-control': 'public, max-age=86400' });
+        res.writeHead(200, securityHeaders({
+          'content-type': safeType(image.type),
+          'cache-control': 'public, max-age=86400',
+        }));
         return res.end(image.body);
       }
     }
@@ -875,28 +963,27 @@ async function serveLcuImage(res, kind, id) {
   if (kind === 'champion') {
     const c = byId.get(id);
     if (!c) return sendText(res, 404, 'Champion inconnu');
-    return redirect(res, `https://ddragon.leagueoflegends.com/cdn/${data.ddragonVersion}/img/champion/${encodeURIComponent(c.imageKey)}.png`);
+    return redirect(res, `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(data.ddragonVersion)}/img/champion/${encodeURIComponent(c.imageKey)}.png`);
   }
-  return redirect(res, `https://ddragon.leagueoflegends.com/cdn/${data.ddragonVersion}/img/profileicon/${id}.png`);
+  return redirect(res, `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(data.ddragonVersion)}/img/profileicon/${id}.png`);
 }
 
 function redirect(res, location) {
-  res.writeHead(302, { location, 'cache-control': 'public, max-age=86400' });
+  res.writeHead(302, securityHeaders({ location, 'cache-control': 'public, max-age=86400' }));
   res.end();
 }
 
 function sendJson(res, payload, status = 200) {
   const body = JSON.stringify(payload);
-  res.writeHead(status, {
+  res.writeHead(status, securityHeaders({
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  });
+  }));
   res.end(body);
 }
 
 function sendText(res, status, text) {
-  res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
+  res.writeHead(status, securityHeaders({ 'content-type': 'text/plain; charset=utf-8' }));
   res.end(text);
 }
 
@@ -915,6 +1002,13 @@ function parseArgs(argv) {
 }
 
 server.listen(PORT, HOST, async () => {
+  if (HANDSHAKE_FILE && API_TOKEN) {
+    try {
+      fs.writeFileSync(HANDSHAKE_FILE, API_TOKEN, { mode: 0o600 });
+    } catch (error) {
+      console.error('[handshake]', error.message);
+    }
+  }
   const conn = await lcu.ensureConnection();
   const summoner = conn ? await lcu.getSummoner() : null;
   console.log('');

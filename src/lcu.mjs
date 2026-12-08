@@ -25,6 +25,8 @@ const DEFAULT_CANDIDATES = [
 
 function tryReadLockfile(file) {
   try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size > 4096) return null;
     const content = fs.readFileSync(file, 'utf8').trim();
     const parts = content.split(':');
     if (parts.length < 5) return null;
@@ -40,13 +42,10 @@ function tryReadLockfile(file) {
 
 /** Cherche le lockfile : argument, variable d'env, emplacements usuels, puis process. */
 export async function discoverLockfile(explicit) {
-  const candidates = [
-    explicit,
-    process.env.LEAGUE_LOCKFILE,
-    ...DEFAULT_CANDIDATES,
-  ].filter(Boolean);
-
-  for (const file of candidates) {
+  // Explicit/config first, then the live client process, then fixed drives.
+  // The process-derived path is preferred over writable fixed candidates so a
+  // planted early lockfile cannot silently redirect the authenticated bridge.
+  for (const file of [explicit, process.env.LEAGUE_LOCKFILE].filter(Boolean)) {
     const conn = tryReadLockfile(file);
     if (conn) return conn;
   }
@@ -65,6 +64,11 @@ export async function discoverLockfile(explicit) {
     } catch {
       // client fermé ou PowerShell indisponible : on continue sans LCU
     }
+  }
+
+  for (const file of DEFAULT_CANDIDATES) {
+    const conn = tryReadLockfile(file);
+    if (conn) return conn;
   }
   return null;
 }

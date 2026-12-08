@@ -54,30 +54,40 @@ async function fetchJson(url, { timeout = 30000, retries = 3 } = {}) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function cachedJson(cachePath, url, { fresh = false } = {}) {
-  if (!fresh && existsSync(cachePath)) {
-    try { return JSON.parse(await fs.readFile(cachePath, 'utf8')); } catch { /* corrompu -> refetch */ }
+  const cacheRoot = path.resolve(CACHE);
+  const target = path.resolve(cachePath);
+  if (target !== cacheRoot && !target.startsWith(cacheRoot + path.sep)) {
+    throw new Error('Chemin de cache hors de .cache');
+  }
+  if (!fresh && existsSync(target)) {
+    try { return JSON.parse(await fs.readFile(target, 'utf8')); } catch { /* corrompu -> refetch */ }
   }
   const json = await fetchJson(url);
-  await fs.mkdir(path.dirname(cachePath), { recursive: true });
-  await fs.writeFile(cachePath, JSON.stringify(json));
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.writeFile(target, JSON.stringify(json));
   return json;
 }
 
 /** Décode le format de sérialisation Qwik des routes q-data.json de lolalytics. */
 function decodeQwik(raw) {
   const objs = raw._objs || [];
-  const decodeValue = (v) => {
-    if (Array.isArray(v)) return v.map(resolveRef);
+  const decodeValue = (v, level = 0) => {
+    if (level > 200) throw new Error('Réponse Qwik trop profonde');
+    if (Array.isArray(v)) return v.map((item) => resolveRef(item, level + 1));
     if (v && typeof v === 'object') {
       const out = {};
-      for (const [k, ref] of Object.entries(v)) out[k] = resolveRef(ref);
+      for (const [k, ref] of Object.entries(v)) out[k] = resolveRef(ref, level + 1);
       return out;
     }
     return v;
   };
-  const resolveRef = (ref) => {
-    if (typeof ref !== 'string') return decodeValue(ref);
-    return decodeValue(objs[parseInt(ref, 36)]);
+  const resolveRef = (ref, level = 0) => {
+    if (typeof ref !== 'string') return decodeValue(ref, level);
+    const index = parseInt(ref, 36);
+    if (!Number.isInteger(index) || index < 0 || index >= objs.length) {
+      throw new Error('Référence Qwik invalide');
+    }
+    return decodeValue(objs[index], level);
   };
   return resolveRef(raw._entry);
 }
@@ -150,7 +160,10 @@ async function fetchCounters(slug, lane) {
 
 async function fetchChampions(report) {
   const versions = await fetchJson('https://ddragon.leagueoflegends.com/api/versions.json');
-  const ddVersion = versions[0];
+  const ddVersion = Array.isArray(versions)
+    ? versions.find((version) => /^\d+\.\d+\.\d+$/.test(String(version)))
+    : null;
+  if (!ddVersion) throw new Error('Version Data Dragon invalide');
   const ddRaw = await cachedJson(
     path.join(CACHE, `ddragon-${ddVersion}.json`),
     `https://ddragon.leagueoflegends.com/cdn/${ddVersion}/data/en_US/champion.json`,
@@ -246,8 +259,9 @@ async function main() {
     // ignore les clones de modes annexes (TFT/Arena) présents dans CommunityDragon
     if (meta.id >= 60000) continue;
     const aliasSlug = normName(meta.alias);
-    const slug = slugByName.get(normName(meta.name))
+    const rawSlug = slugByName.get(normName(meta.name))
       || (aliasSlug === 'monkeyking' ? 'wukong' : aliasSlug);
+    const slug = normName(rawSlug) || aliasSlug;
     const lanesByTier = {};
 
     for (const bracket of BRACKETS) {

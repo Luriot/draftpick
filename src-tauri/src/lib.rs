@@ -1,13 +1,18 @@
-use std::net::TcpStream;
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
-const LOCAL_URL: &str = "http://127.0.0.1:4711";
-
 struct ServerProcess(Mutex<Option<Child>>);
+
+struct ServerInfo {
+    child: Child,
+    url: String,
+}
 
 fn project_root(app: &tauri::App) -> Option<PathBuf> {
     // Développement / lancement depuis le dépôt : le serveur est à côté de src-tauri.
@@ -40,11 +45,6 @@ fn project_root(app: &tauri::App) -> Option<PathBuf> {
     None
 }
 
-fn port_open() -> bool {
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 4711));
-    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
-}
-
 fn resolve_node() -> String {
     if let Ok(path) = std::env::var("DRAFTPICK_NODE") {
         if Path::new(&path).is_file() {
@@ -67,20 +67,46 @@ fn resolve_node() -> String {
     "node".to_string()
 }
 
-fn start_server(root: &Path) -> Option<Child> {
-    if port_open() {
-        return None;
-    }
+fn free_loopback_port() -> Option<u16> {
+    TcpListener::bind(("127.0.0.1", 0))
+        .ok()?
+        .local_addr()
+        .ok()
+        .map(|address| address.port())
+}
 
+fn random_token() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let mut token = String::with_capacity(32);
+    for _ in 0..2 {
+        let mut hasher = RandomState::new().build_hasher();
+        hasher.write_u128(nanos);
+        hasher.write_u32(std::process::id());
+        hasher.write_u128(Instant::now().elapsed().as_nanos());
+        token.push_str(&format!("{:016x}", hasher.finish()));
+    }
+    token
+}
+
+fn start_server(root: &Path) -> Option<ServerInfo> {
+    let port = free_loopback_port()?;
+    let token = random_token();
+    let handshake = std::env::temp_dir().join(format!("draftpick-{token}.handshake"));
     let log_path = std::env::temp_dir().join("draftpick-server.log");
     let stdout = std::fs::File::create(&log_path).ok();
     let stderr = stdout.as_ref().and_then(|file| file.try_clone().ok());
+    let port_arg = port.to_string();
 
     let mut command = Command::new(resolve_node());
     command
-        .arg("server.mjs")
+        .args(["server.mjs", "--port", &port_arg, "--host", "127.0.0.1"])
         .current_dir(root)
         .env("DRAFTPICK_DESKTOP", "1")
+        .env("DRAFTPICK_TOKEN", &token)
+        .env("DRAFTPICK_HANDSHAKE", &handshake)
         .stdin(Stdio::null())
         .stdout(stdout.map(Stdio::from).unwrap_or_else(Stdio::null))
         .stderr(stderr.map(Stdio::from).unwrap_or_else(Stdio::null));
@@ -91,7 +117,7 @@ fn start_server(root: &Path) -> Option<Child> {
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
 
-    let child = match command.spawn() {
+    let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
             let _ = std::fs::write(&log_path, format!("Impossible de lancer Node.js : {error}\n"));
@@ -99,31 +125,43 @@ fn start_server(root: &Path) -> Option<Child> {
         }
     };
 
+    // The server writes the per-launch nonce only after it successfully listens.
+    // A stale/foreign listener cannot know it, so it is never loaded as the UI.
     let deadline = Instant::now() + Duration::from_secs(12);
     while Instant::now() < deadline {
-        if port_open() {
-            return Some(child);
+        if let Ok(value) = std::fs::read_to_string(&handshake) {
+            if value.trim() == token {
+                let _ = std::fs::remove_file(&handshake);
+                return Some(ServerInfo {
+                    child,
+                    url: format!("http://127.0.0.1:{port}/#token={token}"),
+                });
+            }
         }
         std::thread::sleep(Duration::from_millis(150));
     }
-    Some(child)
+
+    let _ = child.kill();
+    let _ = std::fs::remove_file(&handshake);
+    None
 }
 
-fn create_window(app: &mut tauri::App, external: bool) -> tauri::Result<()> {
-    let window = if external {
-        let url = LOCAL_URL.parse().expect("URL locale invalide");
+fn create_window(app: &mut tauri::App, external_url: Option<String>) -> tauri::Result<()> {
+    let window = if let Some(url) = external_url.and_then(|value| value.parse().ok()) {
         tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
     } else {
         tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
     };
 
-    window
+    let window = window
         .title("DraftPick")
         .theme(Some(tauri::Theme::Dark))
         .inner_size(1200.0, 720.0)
         .min_inner_size(980.0, 620.0)
+        .visible(true)
         .center()
-        .build()?;
+        .build();
+    window?;
     Ok(())
 }
 
@@ -132,9 +170,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
             let root = project_root(app);
-            let child = root.as_deref().and_then(start_server);
+            let server = root.as_deref().and_then(start_server);
+            let external_url = server.as_ref().map(|info| info.url.clone());
+            let child = server.map(|info| info.child);
             app.manage(ServerProcess(Mutex::new(child)));
-            create_window(app, port_open())?;
+            create_window(app, external_url)?;
             Ok(())
         })
         .build(tauri::generate_context!())
