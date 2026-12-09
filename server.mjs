@@ -34,6 +34,10 @@ const API_TOKEN = process.env.DRAFTPICK_TOKEN || null;
 const HANDSHAKE_FILE = process.env.DRAFTPICK_HANDSHAKE || null;
 
 let data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+if (!Array.isArray(data.champions) || data.champions.length === 0) {
+  console.error('data/meta.json invalide : aucun champion. Lancez npm run build-data.');
+  process.exit(1);
+}
 let byId = new Map(data.champions.map((c) => [c.id, c]));
 const lcu = new LcuClient({ lockfile: args.lockfile });
 const forcedBracket = normalizeBracket(args.tier);
@@ -47,6 +51,10 @@ let latestPatch = { at: 0, value: null, pending: null };
 let appUpdate = { at: 0, value: null, pending: null };
 void refreshLatestPatch();
 void checkAppUpdate();
+// Sans ces timers, une release publiée (ou un nouveau patch) après le démarrage
+// ne serait jamais vu : les TTL seuls ne relancent aucun fetch.
+setInterval(() => { void checkAppUpdate(true); }, 3600_000).unref();
+setInterval(() => { void refreshLatestPatch(true); }, 6 * 3600_000).unref();
 
 function normalizeBracket(value) {
   if (!value) return null;
@@ -116,12 +124,23 @@ function rankMatchupPath(bracket) {
   return path.join(RANK_MATCHUP_DIR, `${bracket}.json`);
 }
 
+/** Un pack sans aucune entrée (champion → lane → adversaire) est équivalent au baseline. */
+function hasMatchupEntries(matchups) {
+  for (const lanes of Object.values(matchups || {})) {
+    if (!lanes || typeof lanes !== 'object') continue;
+    for (const entry of Object.values(lanes)) {
+      if (entry && typeof entry === 'object' && Object.keys(entry).length > 0) return true;
+    }
+  }
+  return false;
+}
+
 function readRankMatchupPack(bracket) {
   const file = rankMatchupPath(bracket);
   if (!fs.existsSync(file)) return null;
   try {
     const pack = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!pack || pack.schema !== 1 || pack.patch !== data.patch || !pack.matchups) return null;
+    if (!pack || pack.schema !== 1 || pack.patch !== data.patch || !hasMatchupEntries(pack.matchups)) return null;
     return pack;
   } catch {
     return null;
@@ -163,22 +182,35 @@ function useRankMatchupPack(bracket) {
   return true;
 }
 
+const MATCHUP_RETRY_MS = 60_000;
+
+function failRankMatchup(key, message) {
+  const run = rankMatchupRuns.get(key) || { startedAt: Date.now() };
+  run.status = 'failed';
+  run.error = message;
+  run.failedAt = Date.now();
+  rankMatchupRuns.set(key, run);
+  // Un contexte recaché pendant le build garde 'building' : on l'invalide pour
+  // que le prochain poll affiche le fallback et permette une nouvelle tentative.
+  tierContexts.delete(key);
+  console.warn(`[matchups] pack ${key} indisponible (${message})`);
+  return run;
+}
+
 function ensureRankMatchups(bracket) {
   const key = data.brackets?.[bracket] ? bracket : 'emerald_plus';
   if (rankMatchupPacks.get(key)?.patch === data.patch) return rankMatchupRuns.get(key);
   const active = rankMatchupRuns.get(key);
   if (active?.status === 'building') return active;
+  if (active?.status === 'failed' && Date.now() - (active.failedAt || 0) < MATCHUP_RETRY_MS) return active;
   const fileExists = fs.existsSync(rankMatchupPath(key));
   if (useRankMatchupPack(key)) return rankMatchupRuns.get(key);
-  if (active?.status === 'failed') return active;
 
-  const run = { status: 'building', startedAt: Date.now(), error: null };
+  const run = { status: 'building', startedAt: Date.now(), error: null, failedAt: 0 };
   rankMatchupRuns.set(key, run);
   const builder = path.join(ROOT, 'scripts', 'build-matchups.mjs');
   if (!fs.existsSync(builder)) {
-    run.status = 'failed';
-    run.error = 'builder absent';
-    return run;
+    return failRankMatchup(key, 'builder absent');
   }
   const builderArgs = [builder, `--bracket=${key}`];
   if (fileExists) builderArgs.push('--fresh');
@@ -188,18 +220,17 @@ function ensureRankMatchups(bracket) {
     windowsHide: true,
   });
   child.on('error', (error) => {
-    run.status = 'failed';
-    run.error = error.message;
+    failRankMatchup(key, error.message);
   });
   child.on('exit', (code) => {
     if (code === 0 && useRankMatchupPack(key)) {
-      run.status = 'ready';
-      run.error = null;
+      const done = rankMatchupRuns.get(key);
+      done.status = 'ready';
+      done.error = null;
+      done.failedAt = 0;
       console.log(`[matchups] pack ${key} prêt`);
     } else {
-      run.status = 'failed';
-      run.error = code ? `builder code ${code}` : 'pack invalide';
-      console.warn(`[matchups] pack ${key} indisponible (${run.error})`);
+      failRankMatchup(key, code ? `builder code ${code}` : 'pack invalide');
     }
   });
   return run;
@@ -281,19 +312,34 @@ function appUpdatePayload() {
   };
 }
 
-function openReleasePage() {
+function launchExternal(command, args, { windowsHide = true } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+async function openReleasePage() {
   const url = appUpdate.value?.url || RELEASES_URL;
   if (!url.startsWith('https://github.com/Luriot/draftpick/releases/')) return false;
-  const opts = { detached: true, stdio: 'ignore', windowsHide: true };
-  if (process.platform === 'win32') {
-    // No cmd /c: the release URL is data, not part of a shell command line.
-    spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], opts).unref();
-  } else if (process.platform === 'darwin') {
-    spawn('open', [url], opts).unref();
-  } else {
-    spawn('xdg-open', [url], opts).unref();
+  try {
+    if (process.platform === 'win32') {
+      // No cmd /c: the release URL is data, not part of a shell command line.
+      await launchExternal('rundll32.exe', ['url.dll,FileProtocolHandler', url]);
+    } else if (process.platform === 'darwin') {
+      await launchExternal('open', [url]);
+    } else {
+      await launchExternal('xdg-open', [url]);
+    }
+    return true;
+  } catch (error) {
+    console.warn('[release]', error.message);
+    return false;
   }
-  return true;
 }
 
 function trustedReleaseUrl(value) {
@@ -348,11 +394,11 @@ async function installUpdate({ dry = false } = {}) {
   await fs.promises.writeFile(installerPath, bytes, { flag: 'wx', mode: 0o600 });
   if (dry) return { ok: true, dry: true, bytes: bytes.length, path: installerPath };
 
-  spawn(installerPath, [], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: false,
-  }).unref();
+  try {
+    await launchExternal(installerPath, [], { windowsHide: false });
+  } catch (error) {
+    return { ok: false, status: 502, error: `Lancement de l'installeur impossible : ${error.message}` };
+  }
   return { ok: true, mode: 'installer', bytes: bytes.length };
 }
 
@@ -391,6 +437,10 @@ function reloadData() {
   data = fresh;
   byId = new Map(data.champions.map((c) => [c.id, c]));
   tierContexts.clear();
+  rankMatchupPacks.clear();
+  rankMatchupRuns.clear();
+  // Les packs préchargés ont fusionné l'ancien baseline : on les relit avec le nouveau.
+  for (const bracket of Object.keys(data.brackets || {})) useRankMatchupPack(bracket);
 }
 
 function startDataRefresh() {
@@ -564,7 +614,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/open-release' && req.method === 'POST') {
-      if (!openReleasePage()) return sendJson(res, { ok: false, error: 'Release indisponible' }, 503);
+      if (!(await openReleasePage())) return sendJson(res, { ok: false, error: 'Release indisponible' }, 503);
       return sendJson(res, { ok: true }, 200);
     }
 
@@ -903,13 +953,15 @@ function composeDraftState({ demo, connected, summoner, gameflow, draft, owned, 
 
 function enrichFighters(list, lookup = byId) {
   return list.map((f) => {
-    const champion = f.championId ? lookup.get(f.championId) : f.pickIntent ? lookup.get(f.pickIntent) : null;
+    const fighterId = Number(f.championId || f.pickIntent || 0);
+    const champion = fighterId ? lookup.get(fighterId) : null;
     const lane = champion && f.role ? champion.lanes?.[f.role] : null;
     return {
       ...f,
-      displayName: champion?.name || null,
+      // Un champion verrouillé absent du snapshot statique reste affichable.
+      displayName: champion?.name || (fighterId ? `Champion ${fighterId}` : null),
       displayKey: champion?.imageKey || null,
-      displayId: champion?.id || null,
+      displayId: champion?.id || fighterId || null,
       damageType: champion?.damageType || null,
       meta: lane ? { tierLabel: lane.tierLabel, wr: lane.wr, pr: lane.pr, games: lane.games } : null,
     };
@@ -917,8 +969,13 @@ function enrichFighters(list, lookup = byId) {
 }
 
 function championRef(id) {
-  const c = byId.get(Number(id));
-  return c ? { id: c.id, name: c.name, imageKey: c.imageKey } : null;
+  const championId = Number(id);
+  if (!Number.isInteger(championId) || championId <= 0) return null;
+  const c = byId.get(championId);
+  // Un champion inconnu du snapshot reste un ban réel : on garde la référence.
+  return c
+    ? { id: c.id, name: c.name, imageKey: c.imageKey }
+    : { id: championId, name: `Champion ${championId}`, imageKey: null };
 }
 
 // ------------------------------------------------------------------ fichiers
@@ -1032,10 +1089,13 @@ server.listen(PORT, HOST, async () => {
   console.log('');
 
   if (args.open) {
-    const { execFile } = await import('node:child_process');
     const url = `http://${HOST}:${PORT}`;
-    const cmd = process.platform === 'win32' ? ['cmd.exe', ['/c', 'start', '', url]] : ['open', [url]];
-    execFile(cmd[0], cmd[1], { windowsHide: true }, () => {});
+    const [command, commandArgs] = process.platform === 'win32'
+      ? ['cmd.exe', ['/c', 'start', '', url]]
+      : process.platform === 'darwin'
+        ? ['open', [url]]
+        : ['xdg-open', [url]];
+    launchExternal(command, commandArgs).catch((error) => console.error('[open]', error.message));
   }
 });
 

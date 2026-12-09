@@ -90,7 +90,26 @@ test('les bans ciblent les counters de la pré-sélection', () => {
   });
   assert.equal(bans[0].id, 2);
   assert.match(bans[0].reasons[0], /Counter votre Alpha/);
+  assert.equal(bans[0].protects?.id, 1);
   assert.ok(!bans.some((ban) => ban.id === 1), 'le pré-pick ne doit jamais être banni');
+});
+
+test('un ban sans counter crédible n’affirme pas protéger la pré-sélection', () => {
+  const picked = syntheticChampion(1, 'Alpha');
+  const other = syntheticChampion(2, 'Beta');
+  const engine = createEngine(syntheticData([picked, other], { 2: { middle: { 1: [0.2, 5000] } } }));
+  const bans = engine.recommendBans({
+    draft: {
+      myRole: 'middle',
+      allies: [{ cellId: 2, role: 'middle', championId: 0, pickIntent: 1, isMe: true }],
+      enemies: [{ cellId: 5, role: 'middle', championId: 0 }],
+      bans: { allies: [], enemies: [] },
+    },
+    myPickIds: [],
+  });
+  assert.ok(bans.length > 0);
+  assert.equal(bans[0].protects, null);
+  assert.ok(!bans[0].reasons.some((reason) => String(reason).includes('Counter votre Alpha')));
 });
 
 test('les bans sont vides quand tous les rôles adverses sont verrouillés', () => {

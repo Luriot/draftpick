@@ -80,6 +80,11 @@ await pool(pairs, 3, async ({ champion, lane }) => {
   if (processed % 25 === 0) console.log(`  ${processed}/${pairs.length} (${stored} lignes)`);
 }, 80);
 
+if (!stored) {
+  console.error(`aucun matchup récupéré pour ${bracket} — pack existant conservé`);
+  process.exit(1);
+}
+
 const pack = {
   schema: 1,
   patch: data.patch,
@@ -167,4 +172,3 @@ async function pool(items, limit, fn, delayMs = 0) {
   });
   await Promise.all(workers);
 }
-
