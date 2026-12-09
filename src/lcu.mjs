@@ -14,6 +14,16 @@ import { parseRankedStats } from './rank.mjs';
 
 const execFileAsync = promisify(execFile);
 
+/** Version du client selon les deux formes de réponse LCU (chaîne ou objet state). */
+export function extractVersion(data) {
+  if (typeof data === 'string') return data.trim() || null;
+  if (data && typeof data === 'object') {
+    const value = data.currentVersion || data.version || data.gameVersion || null;
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
+  }
+  return null;
+}
+
 const DEFAULT_CANDIDATES = [
   'C:\\Riot Games\\League of Legends\\lockfile',
   'C:\\Program Files\\Riot Games\\League of Legends\\lockfile',

@@ -15,11 +15,16 @@ function readEnemyOverrides() {
   }
 }
 
+const TOKEN_KEY = 'draftpick.token';
+
 function readDesktopToken() {
   const match = location.hash.match(/(?:^#|&)token=([A-Za-z0-9_-]{16,})/);
-  if (!match) return null;
-  history.replaceState(null, '', location.pathname + location.search);
-  return match[1];
+  if (match) {
+    try { sessionStorage.setItem(TOKEN_KEY, match[1]); } catch { /* stockage indisponible */ }
+    history.replaceState(null, '', location.pathname + location.search);
+    return match[1];
+  }
+  try { return sessionStorage.getItem(TOKEN_KEY); } catch { return null; }
 }
 
 const ui = {
@@ -275,8 +280,8 @@ async function poll() {
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
     if (!data.ok) throw new Error(data.error || 'Réponse invalide');
+    if (ui.offline) hideToast();
     ui.offline = false;
-    hideToast();
     applyState(data);
   } catch (error) {
     console.error('[DraftPick]', error);
@@ -386,8 +391,8 @@ function applyChrome(data) {
   const meta = data.data || {};
   const bracket = meta.bracketLabel ? `Méta ${meta.bracketLabel}` : 'Méta';
   const matchupLabel = meta.matchupBracketLabel ? `matchups ${meta.matchupBracketLabel}` : '';
-  const matchupTier = meta.matchupStatus === 'building' && meta.matchupBracketLabel
-    ? `matchups ${meta.matchupBracketLabel} en préparation (Émeraude+ actif)`
+  const matchupTier = meta.matchupStatus === 'building' && meta.bracketLabel
+    ? `matchups ${meta.bracketLabel} en préparation${meta.matchupBracketLabel ? ` (${meta.matchupBracketLabel} actif)` : ''}`
     : matchupLabel;
   els.patchChip.textContent = meta.patch ? `Patch ${meta.patch}` : 'Patch —';
   if (meta.generatedAt) {
@@ -630,7 +635,8 @@ function teamBoardHTML(side, data) {
 }
 
 function fighterCardHTML(fighter, isAlly) {
-  const hasChampion = Boolean(fighter.displayId);
+  const championId = championIdOf(fighter);
+  const hasChampion = championId > 0;
   const isMe = Boolean(fighter.isMe);
   const state = fighter.state || 'empty';
   const role = fighter.role || null;
@@ -669,12 +675,12 @@ function fighterCardHTML(fighter, isAlly) {
     : '';
   return `<article class="${classes}">
     ${hasChampion
-      ? `<div class="fighter-art" style="background-image:url('/api/portrait/${Number(fighter.displayId)}'),url('/api/loading/${Number(fighter.displayId)}'),url('/api/icon/${Number(fighter.displayId)}')"></div>`
+      ? `<div class="fighter-art" style="background-image:url('/api/portrait/${championId}'),url('/api/loading/${championId}'),url('/api/icon/${championId}')"></div>`
       : '<span class="fighter-empty-mark" aria-hidden="true"></span>'}
     <span class="fighter-role-badge ${roleClass}" title="${esc(roleTitle)}">${esc(roleLabel)}${isMe ? ' · VOUS' : ''}</span>
     ${meta?.tierLabel && hasChampion ? `<span class="fighter-tier">${esc(meta.tierLabel)}</span>` : ''}
     <div class="fighter-info">
-      <span class="fighter-name">${hasChampion ? esc(fighter.displayName) : (isMe ? 'Votre pick' : 'En attente')}</span>
+      <span class="fighter-name">${hasChampion ? esc(fighter.displayName || `Champion ${championId}`) : (isMe ? 'Votre pick' : 'En attente')}</span>
       <span class="fighter-sub">${esc(sub)}</span>
     </div>
     ${roleSelect}
@@ -785,7 +791,7 @@ function compHTML(analysis) {
 function ensureSelection(data) {
   if (!data?.inDraft) return;
   const local = myFighter(data);
-  const localPickId = Number(local?.displayId || 0);
+  const localPickId = championIdOf(local);
   if (localPickId !== ui.localPickId) {
     ui.localPickId = localPickId;
     if (ui.activeTab === 'picks') ui.selected.picks = null;
@@ -830,6 +836,10 @@ function myFighter(data = ui.raw) {
   return (data?.draft?.allies || []).find((fighter) => fighter.isMe) || null;
 }
 
+function championIdOf(fighter) {
+  return Number(fighter?.displayId || fighter?.championId || fighter?.pickIntent || 0);
+}
+
 function detailSplashHTML(id) {
   const championId = Number(id);
   return championId > 0
@@ -839,7 +849,7 @@ function detailSplashHTML(id) {
 
 function renderDetail(data) {
   const local = myFighter(data);
-  const localPickId = Number(local?.displayId || 0);
+  const localPickId = championIdOf(local);
   if (ui.activeTab === 'picks' && localPickId && !ui.selected.picks) {
     const tier = local.meta?.tierLabel;
     const wr = local.meta?.wr != null ? `${formatPercent(local.meta.wr)} % WR` : '';
@@ -848,7 +858,7 @@ function renderDetail(data) {
       <div class="detail-head">
         <span class="detail-portrait" style="background-image:url('/api/icon/${localPickId}')"></span>
         <div>
-          <h3 class="detail-name">${esc(local.displayName)}</h3>
+          <h3 class="detail-name">${esc(local.displayName || `Champion ${localPickId}`)}</h3>
           <div class="detail-meta">${esc(local.roleLabel || '—')}${tier ? ' · ' + esc(tier) : ''}${wr ? ' · ' + wr : ''}</div>
         </div>
         <div class="detail-score"><b class="is-local">${locked ? 'VOTRE PICK' : 'PRÉ-SÉLECTION'}</b><small>${locked ? 'verrouillé' : 'en cours'}</small></div>
@@ -1013,7 +1023,7 @@ function renderTabs(data) {
 
 function selectItem(id) {
   if (!id) return;
-  const localPickId = Number(myFighter(ui.raw)?.displayId || 0);
+  const localPickId = championIdOf(myFighter(ui.raw));
   const alreadySelected = ui.selected[ui.activeTab] === id;
   if (ui.activeTab === 'picks' && alreadySelected && localPickId) {
     ui.selected.picks = null;

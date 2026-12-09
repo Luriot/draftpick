@@ -23,9 +23,9 @@
   <main>
     <h1>DraftPick</h1>
     <p>Le serveur local n’a pas pu démarrer.</p>
-    <p>Vérifie que <strong>Node.js</strong> est installé et que le port <code>4711</code> est libre, puis relance l’application.</p>
-    <p>Journal : <code>%TEMP%\draftpick-server.log</code></p>
-    <p class="retry">Si le serveur vient de démarrer, ouvre <a href="http://127.0.0.1:4711" style="color:#c8aa6e">127.0.0.1:4711</a>.</p>
+    <p>Vérifie que <strong>Node.js</strong> est installé (ou que <code>DRAFTPICK_NODE</code> pointe vers lui), puis relance l’application. L’app démarre son serveur sur un port loopback aléatoire : aucun port fixe n’est à libérer.</p>
+    <p>Journal : <code>%TEMP%\draftpick-server.log</code> — l’URL réelle du serveur y est écrite s’il a démarré.</p>
+    <p class="retry">Le port <code>4711</code> ne concerne que <code>npm start</code> (mode navigateur).</p>
   </main>
 </body>
 </html>

@@ -456,7 +456,9 @@ export function createEngine(data) {
           `${lane?.tierLabel || '—'} · ${formatPct(lane?.wr ?? 0)} % WR en ${ROLE_LABELS[displayRole] || ''}`,
           ...counterNotes,
         ],
-        protects: canProtectMyPick ? { id: myTargetId, name: myTarget.name } : null,
+        // `protects` ne porte une affirmation que si protectNote a une preuve
+        // de counter ; l'UI s'en sert pour afficher « protège votre X ».
+        protects: protectNote ? { id: myTargetId, name: myTarget.name } : null,
       });
     }
 

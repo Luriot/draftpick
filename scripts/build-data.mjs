@@ -293,6 +293,12 @@ async function main() {
   }
   champions.sort((a, b) => a.name.localeCompare(b.name));
 
+  // Sans aucune lane exploitable, écraser le snapshot livré rendrait l'app
+  // inutilisable : on échoue avant l'écriture pour que l'ancien fichier survive.
+  if (!champions.length) {
+    throw new Error('aucune donnée de lane récupérée (tier lists Lolalytics indisponibles) — snapshot existant conservé');
+  }
+
   // matchups : un fetch par (champion, lane réellement jouée)
   const pairs = [];
   for (const c of champions) {
@@ -356,7 +362,9 @@ async function main() {
     champions,
     matchups,
   };
-  await fs.writeFile(OUT, JSON.stringify(data));
+  const temporary = `${OUT}.tmp`;
+  await fs.writeFile(temporary, JSON.stringify(data));
+  await fs.rename(temporary, OUT);
   const size = (await fs.stat(OUT)).size;
   const withMatchups = Object.keys(matchups).length;
   console.log(`3/4 · ${OUT} écrit (${(size / 1024).toFixed(0)} Ko)`);

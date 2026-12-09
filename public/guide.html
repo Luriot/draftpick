@@ -416,7 +416,6 @@ npm start -- --lockfile "D:\Riot Games\League of Legends\lockfile"</code></pre>
         <li>Aplatissement des actions imbriquées pour trouver l’action en cours du joueur local.</li>
         <li>Pick / ban, locked / hover / picking, <code>myTurn</code> uniquement en phase ban ou pick.</li>
         <li>Pool = possédés ou rotation, moins picks, hovers et bans utilisés.</li>
-        <li>Maîtrise exposée en <code>{ championId: { points, level } }</code>.</li>
       </ul>
       <p><b>Polling</b> : un <code>fetch</code> par seconde, avec garde-fou anti-requêtes simultanées. Plus simple qu’un WebSocket/SSE à cette échelle, et le coût est négligeable.</p>
     </section>
@@ -430,13 +429,12 @@ npm start -- --lockfile "D:\Riot Games\League of Legends\lockfile"</code></pre>
         <li>données crédibles sur ton rôle (<code>pctLane</code>, <code>games</code>).</li>
       </ul>
       <h3>Formule</h3>
-      <pre><code>score = 0.46 × méta + 0.34 × matchup + 0.20 × équipe</code></pre>
+      <pre><code>score = 0.30 × méta + 0.50 × matchup + 0.20 × équipe</code></pre>
       <p>Poids renormalisés quand un matchup manque. La maîtrise n’entre plus dans le score.</p>
       <div class="cols">
         <div class="card"><h4>Méta</h4><p>Winrate de lane vs moyenne du patch, confiance sur le sample, bonus de tier, présence pick/ban.</p></div>
         <div class="card"><h4>Matchup</h4><p>Delta de winrate contre l’adversaire direct, confiance <code>sqrt(n/500)</code>, inversion si les données n’existent que dans l’autre sens.</p></div>
         <div class="card"><h4>Équipe</h4><p>Besoins : magie manquante, frontline, engage, peel, réponse aux assassins, synergies de classe.</p></div>
-        <div class="card"><h4>Maîtrise</h4><p>Échelle logarithmique : 1,5 M n’est pas 10× meilleur que 150 k, mais reste un avantage net.</p></div>
       </div>
 
       <h3>Exemple de lecture (Fizz mid, démo Or II)</h3>
@@ -445,9 +443,9 @@ npm start -- --lockfile "D:\Riot Games\League of Legends\lockfile"</code></pre>
         <div class="score-row"><span class="label">Méta</span><span class="bar"><i style="width:76%"></i></span><span class="v">76</span></div>
         <div class="score-row"><span class="label">Matchup</span><span class="bar"><i style="width:52%"></i></span><span class="v">52</span></div>
         <div class="score-row"><span class="label">Équipe</span><span class="bar"><i style="width:79%"></i></span><span class="v">79</span></div>
-        <div class="score-row total"><span class="label">Total</span><span class="bar"><i style="width:69%"></i></span><span class="v">≈ 69</span></div>
+        <div class="score-row total"><span class="label">Total</span><span class="bar"><i style="width:65%"></i></span><span class="v">≈ 65</span></div>
       </div>
-      <p><code>0.46×76 + 0.34×52 + 0.20×79 ≈ 69</code>. Fizz reste devant grâce à la méta Or et au besoin de magie de la compo. La maîtrise n’est pas comptée.</p>
+      <p><code>0.30×76 + 0.50×52 + 0.20×79 ≈ 65</code>. Fizz reste devant grâce à la méta Or et au besoin de magie de la compo. La maîtrise n’est pas comptée.</p>
 
       <h3>Bans et analyse</h3>
       <p>Un ban n’est proposé que si l’adversaire a encore un rôle sans champion. Score = counters de ta pré-sélection (matchup direct) + force méta dans les rôles ouverts + counters de tes champions verrouillés. Ton propre pré-pick n’est jamais proposé au ban. Tous les rôles adverses complets → liste vide.</p>

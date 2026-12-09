@@ -219,7 +219,7 @@ test/                  tests moteur + simulation (node --test)
 
 ### Comment le score est calculé
 
-Poids par défaut : **méta 46 %, matchup 34 %, compo 20 %**. Les poids sont
+Poids par défaut : **méta 30 %, matchup 50 %, compo 20 %**. Les poids sont
 redistribués quand une information manque (pas de matchup) ; **la maîtrise n’est
 plus utilisée dans le score ni dans le tri**. Un candidat doit être possédé (ou
 en rotation gratuite), ne pas être déjà pické, banni ou hover par un coéquipier,
@@ -238,7 +238,7 @@ proposé au ban, et un malus évite de recommander un top pick que tu veux jouer
 npm test
 ```
 
-36 tests couvrent le moteur, les règles de pool/bans, les matchups, la
+39 tests couvrent le moteur, les règles de pool/bans, les matchups, la
 simulation de démo, l’inférence des rôles adverses, le mapping rang → palier,
 la détection de patch et la comparaison de versions.
 
