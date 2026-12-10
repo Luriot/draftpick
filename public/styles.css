@@ -444,6 +444,13 @@ button { cursor: pointer; }
 .prepick-line:hover { color: var(--gold-bright); }
 .prepick-line b { color: var(--muted); font-weight: 600; }
 .shelf-tools { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+.meta-toggle {
+  display: inline-flex; align-items: center; gap: 5px;
+  color: var(--muted); font-size: 9.5px; font-weight: 600;
+  cursor: pointer; user-select: none;
+}
+.meta-toggle input { margin: 0; width: 11px; height: 11px; accent-color: var(--gold); }
+.meta-toggle:hover { color: var(--gold-bright); }
 .tabs { display: flex; gap: 12px; }
 .tab {
   border: 0; border-bottom: 1px solid transparent; background: none;

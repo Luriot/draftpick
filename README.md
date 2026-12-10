@@ -90,11 +90,15 @@ faudrait réécrire l’interface en natif.
   plus dans le classement**.
 - **Tous les picks** : le bouton `Tous (N)` ouvre la liste complète avec
   recherche et comparaison.
+- **Filtre méta** : par défaut, seuls les picks réellement joués dans leur rôle
+  (part de lane ≥ 30 %) sont proposés ; cocher **Off-meta** réintègre les picks
+  atypiques.
 - **Mode focus** : pendant la draft, le chrome de navigation et le footer
   disparaissent. Les contrôles de démo (Rejouer/Quitter) passent dans l’en-tête
   du draft ; les indications génériques sont masquées hors de ton tour.
 - **Pré-sélection** : le hover du client est évalué séparément (rang et
-  impact estimé) ; après verrouillage, la shelf reste consultable pour comparer.
+  impact estimé) ; après verrouillage, la shelf est masquée pour laisser ton
+  pick au centre.
 - L’impact est une **variation estimée de winrate** vs un pick neutre, pas un winrate garanti. Le winrate de
   lane reste affiché séparément.
 - **Barre de win** : une estimation heuristique de composition (WR de lane +
@@ -238,7 +242,7 @@ proposé au ban, et un malus évite de recommander un top pick que tu veux jouer
 npm test
 ```
 
-39 tests couvrent le moteur, les règles de pool/bans, les matchups, la
+42 tests couvrent le moteur, les règles de pool/bans, les matchups, la
 simulation de démo, l’inférence des rôles adverses, le mapping rang → palier,
 la détection de patch et la comparaison de versions.
 

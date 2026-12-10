@@ -19,6 +19,7 @@ import { buildDemoSession, DEMO_RANK, DEMO_SUMMONER } from './src/demo.mjs';
 import { inferEnemyRoles } from './src/enemyRoles.mjs';
 import { BRACKET_LABELS, bracketForRank, fullRank, shortRank } from './src/rank.mjs';
 import { isNewerVersion, patchCheck } from './src/version.mjs';
+import { collectBans } from './src/sessionBans.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -632,7 +633,8 @@ const server = http.createServer(async (req, res) => {
       const elapsed = Math.max(0, Number(url.searchParams.get('t')) || 0);
       const roleOverride = normalizeRole(url.searchParams.get('role'));
       const enemyRoleOverrides = parseEnemyRoles(url.searchParams.get('enemyRoles'));
-      const state = await buildState({ demo, demoElapsedMs: elapsed, roleOverride, enemyRoleOverrides });
+      const offMeta = url.searchParams.get('offmeta') === '1';
+      const state = await buildState({ demo, demoElapsedMs: elapsed, roleOverride, enemyRoleOverrides, offMeta });
       return sendJson(res, state, 200);
     }
 
@@ -677,7 +679,7 @@ const server = http.createServer(async (req, res) => {
 
 // ------------------------------------------------------------------ état
 
-async function buildState({ demo, demoElapsedMs = 0, roleOverride = null, enemyRoleOverrides = {} }) {
+async function buildState({ demo, demoElapsedMs = 0, roleOverride = null, enemyRoleOverrides = {}, offMeta = false }) {
   if (demo) {
     const simulation = buildDemoSession(demoElapsedMs);
     const draft = normalizeSession(simulation.session);
@@ -694,6 +696,7 @@ async function buildState({ demo, demoElapsedMs = 0, roleOverride = null, enemyR
       rank: rankPayload(DEMO_RANK, context),
       roleOverride,
       enemyRoleOverrides,
+      offMeta,
       patchInfo: getPatchCheck(null),
       refresh: dataRefresh,
       appUpdateInfo: appUpdatePayload(),
@@ -775,6 +778,7 @@ async function buildState({ demo, demoElapsedMs = 0, roleOverride = null, enemyR
     rank: rankPayload(rank, context),
     roleOverride,
     enemyRoleOverrides,
+    offMeta,
     patchInfo,
     refresh: dataRefresh,
     appUpdate: appUpdatePayload(),
@@ -833,10 +837,7 @@ function normalizeSession(session) {
     localCellId,
     allies,
     enemies,
-    bans: {
-      allies: (session.bans?.myTeamBans || []).filter((id) => id > 0),
-      enemies: (session.bans?.theirTeamBans || []).filter((id) => id > 0),
-    },
+    bans: collectBans(session, flat),
     phase,
     actionKey,
     remainingMs: remaining,
@@ -846,7 +847,7 @@ function normalizeSession(session) {
   };
 }
 
-function composeDraftState({ demo, connected, summoner, gameflow, draft, owned, context, rank, roleOverride = null, enemyRoleOverrides = {}, patchInfo = null, refresh = null, appUpdateInfo = null, demoInfo = null }) {
+function composeDraftState({ demo, connected, summoner, gameflow, draft, owned, context, rank, roleOverride = null, enemyRoleOverrides = {}, offMeta = false, patchInfo = null, refresh = null, appUpdateInfo = null, demoInfo = null }) {
   const meta = context.meta;
   const detectedRole = draft.myRole || null;
   const effectiveRole = detectedRole || roleOverride || null;
@@ -888,7 +889,10 @@ function composeDraftState({ demo, connected, summoner, gameflow, draft, owned, 
     // Le hover du joueur local doit rester dans le pool pour être évalué.
     if (f.pickIntent && !(f.isMe && !f.championId)) used.add(f.pickIntent);
   }
-  for (const id of [...draft.bans.allies, ...draft.bans.enemies]) used.add(id);
+  for (const id of [...draft.bans.allies, ...draft.bans.enemies]) {
+    const championId = Number(id);
+    if (championId > 0) used.add(championId);
+  }
 
   const pool = data.champions
     .map((c) => c.id)
@@ -899,6 +903,7 @@ function composeDraftState({ demo, connected, summoner, gameflow, draft, owned, 
     draft: draftInput,
     pool,
     limit: 200,
+    offMeta,
   });
 
   // En solo/duo, les bans sont terminés avant la phase de picks.

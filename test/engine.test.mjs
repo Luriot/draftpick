@@ -60,6 +60,21 @@ test('un matchup inversé est bien retourné', () => {
   assert.equal(engine.matchup(1, 'middle', 2).d, -2);
 });
 
+test('le filtre méta exclut les picks hors de leur rôle principal', () => {
+  const metaPick = syntheticChampion(1, 'Meta');
+  const offPick = syntheticChampion(2, 'Off', {
+    lanes: {
+      middle: { rank: 2, tier: 3, tierLabel: 'B', wr: 53, delta: 1, pr: 0.5, br: 0, pctLane: 10, games: 20000 },
+    },
+  });
+  const engine = createEngine(syntheticData([metaPick, offPick]));
+  const draft = { myRole: 'middle', allies: [], enemies: [], bans: { allies: [], enemies: [] } };
+  const ids = (offMeta) => engine.recommendPicks({ draft, pool: [1, 2], limit: 10, offMeta })
+    .map((pick) => pick.id).sort((a, b) => a - b);
+  assert.deepEqual(ids(false), [1]);
+  assert.deepEqual(ids(true), [1, 2]);
+});
+
 test('les champions bannis, pickés ou hors pool sont exclus', () => {
   const a = syntheticChampion(1, 'Alpha');
   const b = syntheticChampion(2, 'Beta');

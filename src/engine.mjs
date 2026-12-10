@@ -25,6 +25,9 @@ const WEIGHTS = { meta: 0.3, match: 0.5, team: 0.2 };
 // pick neutre du rôle. Le matchup pèse le plus, la méta reste minoritaire.
 const IMPACT = { matchup: 0.5, meta: 0.3, team: 0.2 };
 const IMPACT_NO_MATCHUP = { meta: 0.65, team: 0.35 };
+// Part de lane minimale pour considérer un champion comme joué dans son rôle
+// (le mode « off-meta » abaisse ce seuil au filtre de rôleFit).
+const META_MIN_PCT_LANE = 30;
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -224,7 +227,7 @@ export function createEngine(data) {
 
   // ------------------------------------------------------------ picks
 
-  function recommendPicks({ draft, pool = null, limit = 6 }) {
+  function recommendPicks({ draft, pool = null, limit = 6, offMeta = false }) {
     const all = pool ? new Set(pool.map(Number)) : null;
     const used = new Set();
     for (const f of [...(draft.allies || []), ...(draft.enemies || [])]) {
@@ -233,7 +236,8 @@ export function createEngine(data) {
       if (f.pickIntent && !(f.isMe && !f.championId)) used.add(Number(f.pickIntent));
     }
     for (const id of [...(draft.bans?.allies || []), ...(draft.bans?.enemies || [])]) {
-      if (id) used.add(Number(id));
+      const championId = Number(id);
+      if (championId > 0) used.add(championId);
     }
 
     const allyProfile = teamProfile(draft.allies || []);
@@ -252,6 +256,7 @@ export function createEngine(data) {
       const role = myRole || c.mainLane;
       const fit = roleFit(c, role);
       if (!fit.ok) continue;
+      if (!offMeta && fit.lane.pctLane < META_MIN_PCT_LANE) continue;
 
       const lane = fit.lane;
       const meta = metaScore(c, role, lane);
@@ -366,7 +371,8 @@ export function createEngine(data) {
       if (f.pickIntent && !(f.isMe && !f.championId)) used.add(Number(f.pickIntent));
     }
     for (const id of [...(draft.bans?.allies || []), ...(draft.bans?.enemies || [])]) {
-      if (id) used.add(Number(id));
+      const championId = Number(id);
+      if (championId > 0) used.add(championId);
     }
 
     // Un ban ne sert à rien si tous les rôles adverses sont déjà verrouillés.
@@ -550,8 +556,8 @@ export function createEngine(data) {
     };
   }
 
-  function analyzeDraft({ draft, pool = null, limit = 6 }) {
-    const picks = recommendPicks({ draft, pool, limit });
+  function analyzeDraft({ draft, pool = null, limit = 6, offMeta = false }) {
+    const picks = recommendPicks({ draft, pool, limit, offMeta });
     const myPickIds = picks.slice(0, 3).map((pick) => pick.id);
     return {
       picks,
