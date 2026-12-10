@@ -30,6 +30,7 @@ function readDesktopToken() {
 const ui = {
   token: readDesktopToken(),
   demo: localStorage.getItem('drafter.demo') === '1',
+  offMeta: localStorage.getItem('drafter.offMeta') === '1',
   demoStart: Date.now(),
   raw: null,
   activeTab: 'picks',
@@ -130,6 +131,9 @@ function init() {
     pickerClose: $('#pickerClose'),
     pickerFoot: $('#pickerFoot'),
     toast: $('#toast'),
+    shelf: $('#shelf'),
+    metaToggle: $('#metaToggle'),
+    offMetaToggle: $('#offMetaToggle'),
   });
 
   els.demoBtn.addEventListener('click', () => setDemo(!ui.demo));
@@ -139,6 +143,13 @@ function init() {
   els.releasesBtn.addEventListener('click', openReleasePage);
   els.appUpdateBtn.addEventListener('click', installUpdate);
   els.railRefresh.addEventListener('click', triggerDataRefresh);
+  els.offMetaToggle.checked = ui.offMeta;
+  els.offMetaToggle.addEventListener('change', () => {
+    ui.offMeta = els.offMetaToggle.checked;
+    localStorage.setItem('drafter.offMeta', ui.offMeta ? '1' : '0');
+    ui.selected.picks = null;
+    poll();
+  });
   els.tabPicks.addEventListener('click', () => selectTab('picks'));
   els.tabBans.addEventListener('click', () => selectTab('bans'));
   els.allPicksHead.addEventListener('click', openPicker);
@@ -268,6 +279,7 @@ async function poll() {
       params.set('t', String(Math.max(0, Math.round(Date.now() - ui.demoStart))));
     }
     if (ui.roleOverride) params.set('role', ui.roleOverride);
+    if (ui.offMeta) params.set('offmeta', '1');
     const enemyOverrides = Object.entries(ui.enemyRoles)
       .filter(([cellId, role]) => Number.isInteger(Number(cellId)) && ROLE_ORDER.includes(role))
       .map(([cellId, role]) => `${cellId}:${role}`);
@@ -335,17 +347,20 @@ function applyState(data) {
   }
 
   if (data.inDraft) {
+    // Le changement de phase doit toujours ramener l'onglet par défaut, même
+    // quand il coïncide avec un nouveau tour (fin des bans, début des picks).
+    if (phaseChanged) {
+      ui.selected.picks = null;
+      ui.selected.bans = null;
+      if (phaseId === 'BAN_PHASE') ui.activeTab = 'bans';
+      else if (phaseId === 'PICK_PHASE' || phaseId === 'FINALIZATION') ui.activeTab = 'picks';
+    }
     if (newTurn) {
       ui.selected.picks = null;
       if (data.phase.myTurn) {
         ui.activeTab = data.phase.myActionType === 'ban' ? 'bans' : 'picks';
         ui.selected[ui.activeTab] = null;
       }
-    } else if (phaseChanged) {
-      ui.selected.picks = null;
-      ui.selected.bans = null;
-      if (phaseId === 'BAN_PHASE') ui.activeTab = 'bans';
-      else if (phaseId === 'PICK_PHASE' || phaseId === 'FINALIZATION') ui.activeTab = 'picks';
     }
     if (phaseChanged || (newTurn && data.phase.myTurn)) closePicker();
   }
@@ -599,6 +614,9 @@ function updateTurnbar(data) {
 // ------------------------------------------------------------------ équipes
 
 function renderAll(data) {
+  // Une fois le pick verrouillé, la décision est prise : on masque la shelf
+  // pour laisser le pick du client au centre.
+  els.shelf.hidden = Boolean(myLockedChampion(data));
   els.allyTeam.innerHTML = teamBoardHTML('ally', data);
   els.enemyTeam.innerHTML = teamBoardHTML('enemy', data);
   els.winCard.innerHTML = winCardHTML(data);
@@ -850,10 +868,13 @@ function detailSplashHTML(id) {
 function renderDetail(data) {
   const local = myFighter(data);
   const localPickId = championIdOf(local);
-  if (ui.activeTab === 'picks' && localPickId && !ui.selected.picks) {
+  const localLocked = Boolean(local?.championId);
+  // Une fois le pick verrouillé, le centre reste sur ce pick même si un onglet
+  // ou une sélection précédente traîne.
+  if (localPickId && (localLocked || (ui.activeTab === 'picks' && !ui.selected.picks))) {
     const tier = local.meta?.tierLabel;
     const wr = local.meta?.wr != null ? `${formatPercent(local.meta.wr)} % WR` : '';
-    const locked = Boolean(local.championId);
+    const locked = localLocked;
     els.pickDetail.innerHTML = `${detailSplashHTML(localPickId)}
       <div class="detail-head">
         <span class="detail-portrait" style="background-image:url('/api/icon/${localPickId}')"></span>
@@ -928,6 +949,8 @@ function renderShelf(data) {
   const locked = myLockedChampion(data);
   const list = currentList();
   const isBan = ui.activeTab === 'bans';
+  if (locked) return;
+  els.metaToggle.hidden = isBan;
   const target = myFighter(data);
   els.recoTitle.textContent = isBan
     ? (target?.displayName ? `Bans pour protéger ${target.displayName}` : 'Bans prioritaires')

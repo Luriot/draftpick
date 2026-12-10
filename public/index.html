@@ -118,13 +118,17 @@
             <section class="panel comp-panel" id="compCard" aria-label="Besoins et menaces"></section>
           </div>
 
-          <section class="shelf" aria-label="Recommandations">
+          <section class="shelf" id="shelf" aria-label="Recommandations">
             <header class="shelf-head">
               <div class="shelf-title">
                 <h2 id="recoTitle">Vos picks</h2>
                 <button class="prepick-line" id="prepickLine" type="button" hidden></button>
               </div>
               <div class="shelf-tools">
+                <label class="meta-toggle" id="metaToggle" title="Inclure les picks atypiques, hors de leur rôle principal">
+                  <input type="checkbox" id="offMetaToggle">
+                  <span>Off-meta</span>
+                </label>
                 <button class="text-button" id="allPicksHead" type="button" hidden>Tous les picks</button>
                 <div class="tabs" role="tablist" aria-label="Picks ou bans">
                   <button class="tab" type="button" role="tab" id="tabPicks" data-tab="picks" aria-selected="true">
