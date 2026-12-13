@@ -20,6 +20,7 @@ import { inferEnemyRoles } from './src/enemyRoles.mjs';
 import { BRACKET_LABELS, bracketForRank, fullRank, shortRank } from './src/rank.mjs';
 import { isNewerVersion, patchCheck } from './src/version.mjs';
 import { collectBans } from './src/sessionBans.mjs';
+import { orderByRoleSlots } from './src/teamOrder.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -937,7 +938,8 @@ function composeDraftState({ demo, connected, summoner, gameflow, draft, owned, 
       myChampionId: myLocked,
       myIntentId,
       allies: enrichFighters(draft.allies, context.byId),
-      enemies: enrichFighters(draft.enemies, context.byId),
+      // Colonnes top → jgl → mid → bot → sup dès les premières inférences.
+      enemies: orderByRoleSlots(enrichFighters(draft.enemies, context.byId)),
       bans: {
         allies: draft.bans.allies.map((id) => championRef(id)).filter(Boolean),
         enemies: draft.bans.enemies.map((id) => championRef(id)).filter(Boolean),

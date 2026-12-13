@@ -84,7 +84,8 @@ faudrait réécrire l’interface en natif.
 - **Votre équipe / l'équipe adverse** : rôles, picks, hovers, bans. Les rôles
   adverses sont **devinés** à partir des distributions de lanes, recalculés à
   chaque nouveau pick, et **ajustables à la main** par le sélecteur sous le
-  portrait (Auto ou rôle forcé).
+  portrait (Auto ou rôle forcé). L'équipe adverse garde les colonnes
+  top → jgl → mid → bot → sup, même quand l'inférence est encore partielle.
 - **Recommandations** : 8 picks du rôle avec leur **impact estimé en %** et, au clic,
   les raisons et le détail **méta / matchup / équipe**. La **maîtrise ne pèse
   plus dans le classement**.
@@ -242,7 +243,7 @@ proposé au ban, et un malus évite de recommander un top pick que tu veux jouer
 npm test
 ```
 
-42 tests couvrent le moteur, les règles de pool/bans, les matchups, la
+44 tests couvrent le moteur, les règles de pool/bans, les matchups, la
 simulation de démo, l’inférence des rôles adverses, le mapping rang → palier,
 la détection de patch et la comparaison de versions.
 

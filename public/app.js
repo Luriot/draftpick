@@ -631,11 +631,13 @@ function teamBoardHTML(side, data) {
   const team = [...(isAlly ? data.draft.allies : data.draft.enemies)];
   const bans = isAlly ? data.draft.bans.allies : data.draft.bans.enemies;
   const locked = team.filter((fighter) => fighter.championId).length;
-  team.sort((a, b) => {
-    const ra = a.role ? ROLE_ORDER.indexOf(a.role) : 99;
-    const rb = b.role ? ROLE_ORDER.indexOf(b.role) : 99;
-    return (ra === -1 ? 99 : ra) - (rb === -1 ? 99 : rb) || a.cellId - b.cellId;
-  });
+  if (isAlly) {
+    team.sort((a, b) => {
+      const ra = a.role ? ROLE_ORDER.indexOf(a.role) : 99;
+      const rb = b.role ? ROLE_ORDER.indexOf(b.role) : 99;
+      return (ra === -1 ? 99 : ra) - (rb === -1 ? 99 : rb) || a.cellId - b.cellId;
+    });
+  }
   return `
     <div class="board-head">
       <span class="board-title">${isAlly ? 'Votre équipe' : 'Adversaire'}</span>
