@@ -448,7 +448,7 @@ function updateRailData(data) {
   const refresh = data.refresh || {};
   const previous = ui.refreshStatus;
   ui.refreshStatus = refresh.status || null;
-  if (previous === 'running' && refresh.status === 'done') showToast('Statistiques mises à jour.');
+  if (previous === 'running' && refresh.status === 'done') showToast('Statistiques mises à jour');
 
   els.railRefresh.disabled = refresh.status === 'running';
   els.railRefresh.classList.toggle('is-warning', refresh.status === 'failed' || Boolean(check.outdated));
@@ -510,6 +510,7 @@ function updateDemoProgress(data) {
 function showWaiting(data) {
   closePicker();
   document.body.classList.remove('in-draft');
+  document.body.classList.remove('pick-locked');
   els.waiting.hidden = false;
   els.draft.hidden = true;
   els.account.hidden = !data.summoner;
@@ -581,7 +582,7 @@ function updateTurnbar(data) {
     els.turnbar.classList.remove('is-me', 'is-ban');
     els.phaseLabel.textContent = 'Démo terminée';
     els.turnTitle.textContent = 'Fin de la draft';
-    els.turnHint.textContent = 'La simulation est terminée. Rejoue pour revoir la draft.';
+    els.turnHint.textContent = 'La simulation est terminée — rejouez pour revoir la draft';
     return;
   }
   const ban = phase.id === 'BAN_PHASE' || phase.myActionType === 'ban';
@@ -591,23 +592,23 @@ function updateTurnbar(data) {
   els.phaseLabel.textContent = String(phase.label || phase.id || '—');
   if (phase.id === 'PLANNING') {
     els.turnTitle.textContent = 'Déclarez vos intentions';
-    els.turnHint.textContent = 'Les 10 joueurs préparent leurs bans.';
+    els.turnHint.textContent = 'Les 10 joueurs préparent leurs bans';
   } else if (ban) {
     els.turnTitle.textContent = myTurn ? 'À vous de ban' : 'Bans en cours';
     els.turnHint.textContent = myTurn
-      ? 'Choisissez une cible ; les autres joueurs bannissent en parallèle.'
-      : 'Les 10 joueurs bannissent en même temps.';
+      ? 'Choisissez une cible ; les autres joueurs bannissent en parallèle'
+      : 'Les 10 joueurs bannissent en même temps';
   } else if (phase.id === 'FINALIZATION') {
     els.turnTitle.textContent = 'Derniers réglages';
-    els.turnHint.textContent = 'Votre équipe est complète.';
+    els.turnHint.textContent = 'Votre équipe est complète';
   } else if (myTurn) {
     els.turnTitle.textContent = 'À vous de pick';
     els.turnHint.textContent = data.draft.myRole
-      ? 'Classement recalculé avec les deux compos et la méta de votre palier.'
-      : 'Rôle non détecté : les picks sont classés toutes lanes.';
+      ? 'Classement recalculé avec les deux compos et la méta de votre palier'
+      : 'Rôle non détecté : les picks sont classés toutes lanes';
   } else {
     els.turnTitle.textContent = 'La draft continue';
-    els.turnHint.textContent = 'Les rôles adverses et les scores se recalculent à chaque pick.';
+    els.turnHint.textContent = 'Les rôles adverses et les scores se recalculent à chaque pick';
   }
 }
 
@@ -616,7 +617,9 @@ function updateTurnbar(data) {
 function renderAll(data) {
   // Une fois le pick verrouillé, la décision est prise : on masque la shelf
   // pour laisser le pick du client au centre.
-  els.shelf.hidden = Boolean(myLockedChampion(data));
+  const locked = Boolean(myLockedChampion(data));
+  document.body.classList.toggle('pick-locked', locked);
+  els.shelf.hidden = locked;
   els.allyTeam.innerHTML = teamBoardHTML('ally', data);
   els.enemyTeam.innerHTML = teamBoardHTML('enemy', data);
   els.winCard.innerHTML = winCardHTML(data);
@@ -697,7 +700,7 @@ function fighterCardHTML(fighter, isAlly) {
     ${hasChampion
       ? `<div class="fighter-art" style="background-image:url('/api/portrait/${championId}'),url('/api/loading/${championId}'),url('/api/icon/${championId}')"></div>`
       : '<span class="fighter-empty-mark" aria-hidden="true"></span>'}
-    <span class="fighter-role-badge ${roleClass}" title="${esc(roleTitle)}">${esc(roleLabel)}${isMe ? ' · VOUS' : ''}</span>
+    <span class="fighter-role-badge ${roleClass}" title="${esc(roleTitle)}">${esc(roleLabel)}${isMe ? ' · vous' : ''}</span>
     ${meta?.tierLabel && hasChampion ? `<span class="fighter-tier">${esc(meta.tierLabel)}</span>` : ''}
     <div class="fighter-info">
       <span class="fighter-name">${hasChampion ? esc(fighter.displayName || `Champion ${championId}`) : (isMe ? 'Votre pick' : 'En attente')}</span>
@@ -731,11 +734,11 @@ function winCardHTML(data) {
 
 function radarHTML(analysis) {
   const axes = [
-    ['frontline', 'FRONT'],
-    ['engage', 'ENGAGE'],
-    ['damage', 'DÉGÂTS'],
-    ['utility', 'UTIL'],
-    ['mobility', 'MOB'],
+    ['frontline', 'Front'],
+    ['engage', 'Engage'],
+    ['damage', 'Dégâts'],
+    ['utility', 'Util'],
+    ['mobility', 'Mob'],
   ];
   const center = { x: 100, y: 75 };
   const radius = 49;
@@ -884,7 +887,7 @@ function renderDetail(data) {
           <h3 class="detail-name">${esc(local.displayName || `Champion ${localPickId}`)}</h3>
           <div class="detail-meta">${esc(local.roleLabel || '—')}${tier ? ' · ' + esc(tier) : ''}${wr ? ' · ' + wr : ''}</div>
         </div>
-        <div class="detail-score"><b class="is-local">${locked ? 'VOTRE PICK' : 'PRÉ-SÉLECTION'}</b><small>${locked ? 'verrouillé' : 'en cours'}</small></div>
+        <div class="detail-score"><b class="is-local">${locked ? 'Votre pick' : 'Pré-sélection'}</b><small>${locked ? 'verrouillé' : 'en cours'}</small></div>
       </div>
       <p class="locked-note">${locked
         ? 'Votre pick est verrouillé. La draft continue : regardez les rôles adverses se préciser et surveillez les menaces de compo.'
@@ -895,8 +898,8 @@ function renderDetail(data) {
   const item = selectedItem();
   if (!item) {
     els.pickDetail.innerHTML = `<div class="detail-empty">${ui.activeTab === 'bans'
-      ? 'Aucun ban à conseiller pour le moment.'
-      : 'Aucun pick disponible pour votre rôle.'}</div>`;
+      ? 'Aucun ban à conseiller pour le moment'
+      : 'Aucun pick disponible pour votre rôle'}</div>`;
     return;
   }
 
@@ -910,7 +913,7 @@ function renderDetail(data) {
       <div class="detail-score"><b>${Math.round(item.score)}</b><small>priorité</small></div>
     </div>
     <ul class="detail-reasons">${(item.reasons || []).slice(0, 3).map((reason) => `<li class="detail-reason">${esc(reason)}</li>`).join('')}</ul>
-    ${item.protects ? `<p class="locked-note">Protège votre ${esc(item.protects.name)} d’un counter direct.</p>` : ''}`;
+    ${item.protects ? `<p class="locked-note">Protège votre ${esc(item.protects.name)} d’un counter direct</p>` : ''}`;
     return;
   }
 
@@ -959,7 +962,7 @@ function renderShelf(data) {
     : locked ? 'Votre pick' : 'Vos picks';
   els.tabPicks.setAttribute('aria-selected', String(!isBan));
   els.tabBans.setAttribute('aria-selected', String(isBan));
-  els.pickCount.textContent = locked ? '✓' : String((data.picks || []).length);
+  els.pickCount.textContent = String((data.picks || []).length);
   els.banCount.textContent = String((data.banSuggestions || []).length);
   const canShowAll = !isBan && list.length > 0;
   els.allPicksHead.hidden = !canShowAll;
@@ -990,7 +993,7 @@ function renderShelf(data) {
 
   if (isBan) {
     if (!list.length) {
-      els.recoBody.innerHTML = `<div class="shelf-empty"><span><b>Aucun ban à conseiller</b>Les rôles adverses encore ouverts ne présentent pas de menace claire.</span></div>`;
+      els.recoBody.innerHTML = `<div class="shelf-empty"><span><b>Aucun ban à conseiller</b>Les rôles adverses encore ouverts ne présentent pas de menace claire</span></div>`;
       return;
     }
     els.recoBody.innerHTML = list.slice(0, 8).map((item) => pickCardHTML(item, { isBan, selected: item.id === ui.selected.bans })).join('');
@@ -998,7 +1001,7 @@ function renderShelf(data) {
   }
 
   if (!list.length) {
-    els.recoBody.innerHTML = `<div class="shelf-empty"><span><b>Aucun pick disponible</b>Vérifiez le client et votre pool de champions.</span></div>`;
+    els.recoBody.innerHTML = `<div class="shelf-empty"><span><b>Aucun pick disponible</b>Vérifiez le client et votre pool de champions</span></div>`;
     return;
   }
   els.recoBody.innerHTML = list.slice(0, 8).map((item) => pickCardHTML(item, {
@@ -1012,7 +1015,7 @@ function pickCardHTML(item, { isBan, selected, intent }) {
   const tier = item.tierLabel || '';
   const role = item.roleLabel || '';
   const value = isBan ? String(Math.round(item.score)) : formatImpactValue(item.impact);
-  const unit = isBan ? '<small>/100</small>' : '<small>%</small>';
+  const unit = isBan ? '<small>/100</small>' : '<small> %</small>';
   const tone = isBan ? '' : impactTone(item.impact);
   return `<button class="pick-card ${isBan ? 'is-ban' : ''} ${selected ? 'is-selected' : ''} ${intent ? 'is-intent' : ''}"
     type="button" data-pick="${Number(item.id)}" aria-pressed="${Boolean(selected)}"
@@ -1042,7 +1045,7 @@ function renderTabs(data) {
   const locked = myLockedChampion(data);
   els.tabPicks.setAttribute('aria-selected', String(ui.activeTab === 'picks'));
   els.tabBans.setAttribute('aria-selected', String(ui.activeTab === 'bans'));
-  els.pickCount.textContent = locked ? '✓' : String((data.picks || []).length);
+  els.pickCount.textContent = String((data.picks || []).length);
   els.banCount.textContent = String((data.banSuggestions || []).length);
 }
 
@@ -1089,7 +1092,7 @@ function renderPickerList(query) {
   const selectedId = ui.selected.picks;
 
   if (!filtered.length) {
-    els.pickerList.innerHTML = '<div class="picker-empty">Aucun champion ne correspond à cette recherche.</div>';
+    els.pickerList.innerHTML = '<div class="picker-empty">Aucun champion ne correspond à cette recherche</div>';
   } else {
     els.pickerList.innerHTML = filtered.map((pick) => {
       const rank = list.findIndex((item) => item.id === pick.id) + 1;
@@ -1105,12 +1108,12 @@ function renderPickerList(query) {
         <span class="portrait"><span class="portrait-letter">${esc(initials(pick.name))}</span><img src="/api/icon/${Number(pick.id)}" alt="" loading="lazy"></span>
         <span class="picker-main"><b>${esc(pick.name)}</b><small>${esc(tier + wr + (pick.roleLabel || ''))}</small></span>
         ${pick.id === intentId ? '<span class="picker-tag">pré-sélection</span>' : ''}
-        <span class="picker-score ${impactTone(pick.impact)}">${formatImpactValue(pick.impact)}<small>%</small></span>
+        <span class="picker-score ${impactTone(pick.impact)}">${formatImpactValue(pick.impact)}<small> %</small></span>
       </button>`;
     }).join('');
   }
   els.pickerFoot.textContent = `${filtered.length} / ${list.length} champion(s) · `
-    + 'Impact estimé = variation de winrate vs un pick neutre (matchup, compo, méta pondérée).';
+    + 'Impact estimé = variation de winrate vs un pick neutre (matchup, compo, méta pondérée)';
 }
 
 // ------------------------------------------------------------------ mises à jour
@@ -1124,7 +1127,7 @@ async function triggerDataRefresh() {
     const response = await fetch('/api/data/refresh', { method: 'POST', headers: authHeaders() });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
-    showToast('Mise à jour des statistiques lancée — environ 40 s.');
+    showToast('Mise à jour des statistiques lancée — environ 40 s');
   } catch (error) {
     showToast('Mise à jour impossible : ' + error.message);
     els.railRefresh.disabled = false;
@@ -1143,11 +1146,11 @@ async function installUpdate() {
     const payload = await response.json().catch(() => ({}));
     if (payload.mode === 'manual') {
       window.open(payload.url || ui.raw?.appUpdate?.url, '_blank', 'noopener');
-      showToast('L’installeur est sur la release GitHub.');
+      showToast('L’installeur est sur la release GitHub');
       return;
     }
     if (!response.ok || !payload.ok) throw new Error(payload.error || `HTTP ${response.status}`);
-    showToast('Installeur lancé. Pas besoin de désinstaller : suis l’installeur, puis relance DraftPick.');
+    showToast('Installeur lancé — suivez l’installeur, puis relancez DraftPick');
   } catch (error) {
     showToast('Mise à jour impossible : ' + error.message);
   } finally {
