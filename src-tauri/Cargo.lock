@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "draftpick"
-version = "1.1.12"
+version = "1.1.13"
 dependencies = [
  "tauri",
  "tauri-build",
